@@ -565,11 +565,16 @@ class HDiv(TensorProductTriple):
             return lambda v: [gem.Product(gem.Literal(bv), v), gem.Zero()], mats
         elif ks == (1, 0) and dims == (1, 1):
             # Both factors are 1D intervals (2D quad case).  Make the
-            # scalar value the upward-pointing normal on the x-aligned
-            # edges.
+            # scalar value the right hand rule normal on the x-aligned
+            # edges, which points down. Every facet must measure the same
+            # normal of its own tangents that _measured_direction derives
+            # the orientation sign changes from, else an x-aligned edge
+            # meeting a y-aligned one gets the opposite sign. In 3D this
+            # piece gives the y-normal faces, whose spanning vectors
+            # (e_x, e_z) likewise have normal -e_y.
             cell = element.sub_elements[0].cell
             bv = cell.basis_vectors()[0][0]
-            return lambda v: [gem.Zero(), gem.Product(gem.Literal(bv), v)], lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[0]) * m_b)
+            return lambda v: [gem.Zero(), gem.Product(gem.Literal(-bv), v)], lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[0]) * m_b)
         elif ks == (2, 0) and dims == (2, 1):
             # First factor is a plain (unwrapped) scalar DG element on a
             # 2D base cell, second is a CG interval

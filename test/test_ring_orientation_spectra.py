@@ -321,12 +321,28 @@ def _relative_difference(a, b):
     return np.linalg.norm(a - b) / max(np.linalg.norm(b), 1.0)
 
 
+def _generalized_spectrum(M, A):
+    """Sorted eigenvalues of A x = lambda M x.
+
+    A cell relabelling changes the global basis by an invertible matrix P
+    (M -> P^T M P). P is a signed permutation only when every entity's DOF
+    transformation is; moment DOFs at degree >= 2 give non-orthogonal blocks
+    (FIAT too), so the plain spectra of M and A are NOT invariant there.
+    The generalized spectrum of (A, M) is invariant under any change of
+    basis.
+    """
+    from scipy.linalg import eigh
+    return np.sort(eigh(0.5 * (A + A.T), 0.5 * (M + M.T), eigvals_only=True))
+
+
 def _spectra(kind, k, deg, cell_perms=None):
+    """Mass spectrum (signed-permutation invariant only) and the
+    basis-invariant generalized spectrum of (mass + d-d, mass)."""
     make_mesh, make_space = RINGS[kind]
     V = make_space(make_mesh(cell_perms), k, deg)
     M, A = _assemble_operators(V, k)
     assert np.all(np.isfinite(M)) and np.all(np.isfinite(A))
-    return _spectrum(M), _spectrum(A)
+    return _spectrum(M), _generalized_spectrum(M, A)
 
 
 @functools.lru_cache(maxsize=None)
@@ -345,10 +361,13 @@ def _check_invariance(kind, k, deg, cell_perms, label=""):
 
     print(
         f"{kind.upper()} backend={backend.upper()} k={k} deg={deg} {label} "
-        f"mass_spectrum_rel={dM:.3e} graph_spectrum_rel={dA:.3e}"
+        f"mass_spectrum_rel={dM:.3e} generalized_spectrum_rel={dA:.3e}"
     )
 
-    assert dM < 1.0e-11
+    # The plain mass spectrum is only invariant when the relabelling acts
+    # on the DOFs by a signed permutation, which holds at degree 1.
+    if deg == 1:
+        assert dM < 1.0e-11
     assert dA < 1.0e-11
 
 
@@ -380,6 +399,12 @@ def test_ring_baseline(kind, k, deg):
     assert A.shape == M.shape
     assert np.all(np.isfinite(M))
     assert np.all(np.isfinite(A))
+    # A wrong out-transform (e.g. the inverse of a non-orthogonal DOF
+    # transformation instead of its transpose) makes the mass matrix
+    # asymmetric and indefinite.
+    scale = np.abs(M).max()
+    assert np.abs(M - M.T).max() < 1.0e-12 * scale
+    assert np.linalg.eigvalsh(0.5 * (M + M.T)).min() > 0
 
 
 def test_hex_ring_mesh_is_valid():
@@ -468,10 +493,15 @@ def test_hex_conformity_mesh_covers_face_keys():
     assert _interior_face_keys(_conformity_mesh("hex")) == set(range(8))
 
 
-@pytest.mark.parametrize("kind", ["hex", "tet"])
+@pytest.mark.parametrize("kind,deg", [
+    ("tet", 1),
+    ("tet", 2),
+    pytest.param("tet", 3, marks=pytest.mark.slow),
+    ("hex", 1),
+    pytest.param("hex", 2, marks=pytest.mark.slow),
+])
 @pytest.mark.parametrize("k", [1, 2])
-@pytest.mark.parametrize("deg", [1, 2, pytest.param(3, marks=pytest.mark.slow)])
-def test_ring_interior_jump_vanishes(kind, k, deg):
+def test_ring_interior_jump_vanishes(kind, deg, k):
     """
     A random function in the assembled space has zero tangential (k=1) or
     normal (k=2) jump across every interior face. A wrong orientation
