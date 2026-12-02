@@ -734,43 +734,32 @@ def construct_quad_ndN(deg):
 
 
 def construct_hex_rtN(deg):
-    # In-plane RT_deg-on-quad pieces, extruded by a discontinuous
-    # interval, following the same structure as rt1_hex (deg=1 case).
+    # Each component is a product of three intervals, CG along its normal and
+    # DG along the face, so the element factors like the hexahedron itself
+    # (interval x interval x interval), as hex CG/DG do. Building it as
+    # (quadrilateral x interval) singles out z, which an unstructured mesh
+    # does not, and gives the top/bottom faces a different factor structure
+    # from the sides.
+    # Enriched first, then flattened: see construct_quad_rtN.
     cgN = construct_interval_cgN(deg)
     dgNm1 = construct_interval_dgN_integral(deg - 1)
-    h1 = HDivTP(tensor_product(cgN, dgNm1).flatten())
-    h2 = HDivTP(tensor_product(dgNm1, cgN).flatten())
-    x_component = HDivTP(tensor_product(h1, dgNm1))
-    y_component = HDivTP(tensor_product(h2, dgNm1))
-    dg_quad = tensor_product(dgNm1, dgNm1).flatten()
-    z_component = HDivTP(tensor_product(dg_quad, cgN))
-    elem = x_component + y_component + z_component
+    elem = (HDivTP(tensor_product(cgN, dgNm1, dgNm1))
+            + HDivTP(tensor_product(dgNm1, cgN, dgNm1))
+            + HDivTP(tensor_product(dgNm1, dgNm1, cgN))).flatten()
     assert len(elem.generate()) == 3 * deg**2 * (deg + 1)
-    # Unlike the quad case, the outer tensor_product here combines an
-    # already-flat 2D piece with a genuine 1D interval, so the result
-    # isn't itself flat yet (matches rt1_hex's own need for an explicit
-    # .flatten() at the call site) -- flatten here so callers get a
-    # directly-usable element, consistent with construct_hex_cgN/dgN.
-    return elem.flatten()
+    return elem
 
 
 def construct_hex_ndN(deg):
-    # In-plane Nedelec-1st-kind-deg-on-quad pieces, extruded by a
-    # continuous interval, following the same structure as ned1_hex
-    # (deg=1 case).
+    # Each component is a product of three intervals, DG along its tangent
+    # and CG across it: see construct_hex_rtN.
     cgN = construct_interval_cgN(deg)
     dgNm1 = construct_interval_dgN_integral(deg - 1)
-    ex = HCurlTP(tensor_product(dgNm1, cgN).flatten())
-    ey = HCurlTP(tensor_product(cgN, dgNm1).flatten())
-    x_component = HCurlTP(tensor_product(ex, cgN))
-    y_component = HCurlTP(tensor_product(ey, cgN))
-    cg_quad = tensor_product(cgN, cgN).flatten()
-    z_component = HCurlTP(tensor_product(cg_quad, dgNm1))
-    elem = x_component + y_component + z_component
+    elem = (HCurlTP(tensor_product(dgNm1, cgN, cgN))
+            + HCurlTP(tensor_product(cgN, dgNm1, cgN))
+            + HCurlTP(tensor_product(cgN, cgN, dgNm1))).flatten()
     assert len(elem.generate()) == 3 * (deg + 1)**2 * deg
-    # See construct_hex_rtN: flatten here so callers get a directly-usable
-    # element, consistent with construct_hex_cgN/dgN.
-    return elem.flatten()
+    return elem
 
 
 # column: dimension: form number
