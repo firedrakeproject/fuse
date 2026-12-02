@@ -524,6 +524,136 @@ def compute_matrix_transform(proxy, cell, o):
     return value_change
 
 
+def _hodge_normal(span):
+    """Normal to the hyperplane spanned by the rows of ``span``, an
+    ``(n - 1) x n`` array: ``N_i = (-1)**i det(span without column i)``.
+
+    This is the convention ``_measured_direction`` uses for the orientation
+    sign changes, extended to any dimension: ``(t_1, -t_0)`` for a single
+    tangent in 2D, the cross product in 3D, and ``1`` on an interval (no
+    spanning vectors). Values and orientation matrices must take normals from
+    the same rule, else facets aligned with different axes disagree on sign.
+    """
+    span = np.asarray(span, dtype=float)
+    n = span.shape[1]
+    if n == 1:
+        return np.ones(1)
+    return np.array([(-1) ** i * np.linalg.det(np.delete(span, i, axis=1)) for i in range(n)])
+
+
+def _coordinate_span(scale, axes, coords):
+    """Rows ``scale[j] e_j`` for ``j`` in ``axes``, in the coordinates ``coords``."""
+    return np.array([[scale[j] if c == j else 0.0 for c in coords] for j in axes],
+                    dtype=float).reshape(len(axes), len(coords))
+
+
+def select_fuse_transformer(proxy, element):
+    """Value and orientation transformers for an H(div) (``"hodge"``) or
+    H(curl) (``"flat"``) wrapper around a tensor product of any number of
+    factors.
+
+    Each factor occupies a block of the product cell's axes and carries a
+    form of its own degree; the product is their wedge. A factor is
+    *wrapped* when it is already an H(div)/H(curl) element (vector valued on
+    its own axes) and *unwrapped* when scalar valued.
+
+    H(curl), a 1-form: exactly one factor carries the 1-form, either wrapped
+    (covariant) or an unwrapped DG interval; the others are scalar 0-forms.
+    Its tangential value goes on its own axes.
+
+    H(div), an (n-1)-form: every factor but one is an unwrapped top form
+    (form degree equal to its dimension, e.g. DG); the remaining *deficient*
+    factor is an unwrapped CG interval or a wrapped 2D element. The value is
+    the normal flux on the deficient factor's axes. Its sign and scale come
+    from ``_hodge_normal`` of the spanning vectors of the other axes, the
+    same rule the orientation matrices use, so e.g. three intervals give
+    ``+e_x, -e_y, +e_z``.
+
+    Orientation: reversing an unwrapped factor that carries a top form flips
+    the measured direction, so the factor matrices are multiplied by its
+    ``compute_matrix_transform``. Wrapped factors account for their own
+    orientations; unwrapped 0-forms change nothing.
+
+    Returns ``(gem_transform, mat_transformer)``.
+    """
+    import gem
+    subs = element.sub_elements
+    dims = [fe.cell.get_spatial_dimension() for fe in subs]
+    ks = [fe.form_degree for fe in subs]
+    wrapped = [fe.pullback() != "identity" for fe in subs]
+    offsets = np.cumsum([0] + dims)
+    axes = [list(range(offsets[i], offsets[i + 1])) for i in range(len(subs))]
+    n = int(offsets[-1])
+    scale = np.ones(n)
+    for fe, ax in zip(subs, axes):
+        if len(ax) == 1:
+            scale[ax[0]] = float(fe.cell.basis_vectors()[0][0])
+
+    def unsupported():
+        return NotImplementedError(
+            "No %s transformer for factors with form degrees %s, dimensions %s, pullbacks %s"
+            % ({"hodge": "H(div)", "flat": "H(curl)"}[proxy], ks, dims, [fe.pullback() for fe in subs]))
+
+    if proxy == "flat":
+        active = [i for i in range(len(subs)) if wrapped[i] or ks[i] > 0]
+        if len(active) != 1:
+            raise unsupported()
+        a, = active
+        if wrapped[a]:
+            if subs[a].pullback() != "covariant Piola":
+                raise unsupported()
+            local = lambda v: [gem.Indexed(v, (j,)) for j in range(dims[a])]
+            coeffs = [1.0] * dims[a]
+            signed = []
+        else:
+            if (ks[a], dims[a]) != (1, 1):
+                raise unsupported()
+            local = lambda v: [v]
+            coeffs = [scale[axes[a][0]]]
+            signed = [a]
+    elif proxy == "hodge":
+        top = [i for i in range(len(subs)) if not wrapped[i] and ks[i] == dims[i]]
+        deficient = [i for i in range(len(subs)) if i not in top]
+        if len(deficient) != 1:
+            raise unsupported()
+        a, = deficient
+        if wrapped[a] and subs[a].pullback() == "contravariant Piola":
+            local = lambda v: [gem.Indexed(v, (j,)) for j in range(dims[a])]
+        elif wrapped[a] and subs[a].pullback() == "covariant Piola" and dims[a] == 2:
+            # The 2D Hodge star of the tangential proxy is the in-plane flux.
+            local = lambda v: [gem.Indexed(v, (1,)), gem.Product(gem.Literal(-1), gem.Indexed(v, (0,)))]
+        elif not wrapped[a] and (ks[a], dims[a]) == (0, 1):
+            local = lambda v: [v]
+        else:
+            raise unsupported()
+        block = axes[a]
+        everything = list(range(n))
+        # Normal in the product cell over the normal within the deficient
+        # factor's own axes: the wrapped factor's flux is already measured
+        # against the latter.
+        coeffs = [_hodge_normal(_coordinate_span(scale, [j for j in everything if j != axis], everything))[axis]
+                  / _hodge_normal(_coordinate_span(scale, [j for j in block if j != axis], block))[block.index(axis)]
+                  for axis in block]
+        signed = [i for i in top if dims[i] > 0]
+    else:
+        raise ValueError("Unknown proxy %r" % (proxy,))
+
+    def gem_transform(v):
+        out = [gem.Zero()] * n
+        for axis, c, value in zip(axes[a], coeffs, local(v)):
+            out[axis] = value if c == 1 else gem.Product(gem.Literal(c), value)
+        return out
+
+    def mat_transformer(*args):
+        *sub_mats, o = args
+        sign = 1.0
+        for i in signed:
+            sign *= np.asarray(compute_matrix_transform(proxy, subs[i].cell, o[i]), dtype=float).ravel()[0]
+        return sign * reduce(np.kron, sub_mats)
+
+    return gem_transform, mat_transformer
+
+
 class HDiv(TensorProductTriple):
 
     def __init__(self, tensor_element):
@@ -548,56 +678,7 @@ class HDiv(TensorProductTriple):
         return "HDiv(" + super(HDiv, self).repr() + ")"
 
     def select_fuse_hdiv_transformer(self, element):
-        # Assume: something x interval
-        import gem
-        assert len(element.sub_elements) == 2
-        assert element.sub_elements[1].cell.get_shape() == 1
-        ks = tuple(fe.form_degree for fe in element.sub_elements)
-        dims = tuple(fe.cell.get_spatial_dimension() for fe in element.sub_elements)
-        transform = lambda cell, o: compute_matrix_transform(self.proxy, cell, o)
-        if ks == (0, 1) and dims == (1, 1):
-            # Both factors are 1D intervals (2D quad case).  Make the
-            # scalar value the right hand rule normal on the y-aligned
-            # edges.
-            cell = element.sub_elements[1].cell
-            bv = cell.basis_vectors()[0][0]
-            mats = lambda m_a, m_b, o: np.kron(transform(cell, o[1]) * m_a, m_b)
-            return lambda v: [gem.Product(gem.Literal(bv), v), gem.Zero()], mats
-        elif ks == (1, 0) and dims == (1, 1):
-            # Both factors are 1D intervals (2D quad case).  Make the
-            # scalar value the right hand rule normal on the x-aligned
-            # edges, which points down. Every facet must measure the same
-            # normal of its own tangents that _measured_direction derives
-            # the orientation sign changes from, else an x-aligned edge
-            # meeting a y-aligned one gets the opposite sign. In 3D this
-            # piece gives the y-normal faces, whose spanning vectors
-            # (e_x, e_z) likewise have normal -e_y.
-            cell = element.sub_elements[0].cell
-            bv = cell.basis_vectors()[0][0]
-            return lambda v: [gem.Zero(), gem.Product(gem.Literal(-bv), v)], lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[0]) * m_b)
-        elif ks == (2, 0) and dims == (2, 1):
-            # First factor is a plain (unwrapped) scalar DG element on a
-            # 2D base cell, second is a CG interval
-            cell = element.sub_elements[0].cell
-            mats = lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[0]) * m_b)
-            return lambda v: [gem.Zero(), gem.Zero(), v], mats
-        elif ks == (1, 1) and dims == (2, 1) and element.sub_elements[0].pullback() == "contravariant Piola":
-            # First factor is an already H(div)-wrapped 2D element (the
-            # in-plane RT part), second is a DG interval: the horizontal
-            # (x, y) components of a 3D H(div) field.
-            cell = element.sub_elements[1].cell
-            mats = lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[1]) * m_b)
-            return lambda v: [gem.Indexed(v, (0,)), gem.Indexed(v, (1,)), gem.Zero()], mats
-        elif ks == (1, 1) and dims == (2, 1) and element.sub_elements[0].pullback() == "covariant Piola":
-            # First factor is an already H(curl)-wrapped 2D element,
-            # second is a DG interval: rotate the tangential 2-vector 90
-            # degrees anticlockwise into a 3-vector and pad.
-            cell = element.sub_elements[1].cell
-            mats = lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[1]) * m_b)
-            return lambda v: [gem.Indexed(v, (1,)), gem.Product(gem.Literal(-1), gem.Indexed(v, (0,))), gem.Zero()], mats
-        else:
-            raise NotImplementedError("Unexpected original mapping!")
-            assert False, "Unexpected form degree combination!"
+        return select_fuse_transformer("hodge", element)
 
     def flatten(self):
         return HDiv(self.base_element.flatten())
@@ -630,46 +711,7 @@ class HCurl(TensorProductTriple):
         return "HCurl(" + super(HCurl, self).repr() + ")"
 
     def select_fuse_hcurl_transformer(self, element):
-        import gem
-        # Assume: something x interval
-        assert len(element.sub_elements) == 2
-        assert element.sub_elements[1].cell.get_shape() == 1
-
-        dim = element.cell.get_spatial_dimension()
-        ks = tuple(fe.form_degree for fe in element.sub_elements)
-        dims = tuple(fe.cell.get_spatial_dimension() for fe in element.sub_elements)
-        transform = lambda cell, o: compute_matrix_transform(self.proxy, cell, o)
-        if all(fe.pullback() == "identity" for fe in element.sub_elements) and dims == (1, 1):  # affine mapping, both factors 1D intervals (2D quad case)
-            if ks == (1, 0):
-                # Can only be 2D.  Make the scalar value the
-                # tangential following the cell edge direction on the x-aligned edges.
-                cell = element.sub_elements[0].cell
-                bv = element.sub_elements[0].cell.basis_vectors()[0][0]
-                mats = lambda m_a, m_b, o: np.kron(transform(cell, o[0]) * m_a, m_b)
-                return lambda v: [gem.Product(gem.Literal(bv), v), gem.Zero()], mats
-            elif ks == (0, 1):
-                # Can be any spatial dimension.  Make the scalar value the
-                # tangential following the cell edge direction .
-                cell = element.sub_elements[1].cell
-                bv = element.sub_elements[1].cell.basis_vectors()[0][0]
-                mats = lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[1]) * m_b)
-                return lambda v: [gem.Zero()] * (dim - 1) + [gem.Product(gem.Literal(bv), v)], mats
-            else:
-                assert False
-        elif ks == (1, 0) and dims == (2, 1) and element.sub_elements[0].pullback() == "covariant Piola":
-            # First factor is an already H(curl)-wrapped 2D element (an
-            # in-plane tangential edge component), second is a CG interval
-            mats = lambda m_a, m_b, o: np.kron(m_a, m_b)
-            return lambda v: [gem.Indexed(v, (0,)), gem.Indexed(v, (1,)), gem.Zero()], mats
-        elif ks == (0, 1) and dims == (2, 1) and element.sub_elements[0].pullback() == "identity":
-            # First factor is a plain (unwrapped) bilinear (Q1) scalar
-            # element on a 2D base cell, second is a DG interval
-            cell = element.sub_elements[1].cell
-            mats = lambda m_a, m_b, o: np.kron(m_a, transform(cell, o[1]) * m_b)
-            return lambda v: [gem.Zero(), gem.Zero(), v], mats
-        else:
-            raise NotImplementedError("Unexpected original mapping!")
-            assert False, "Unexpected original mapping!"
+        return select_fuse_transformer("flat", element)
 
     def flatten(self):
         return HCurl(self.base_element.flatten())
