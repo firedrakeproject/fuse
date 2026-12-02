@@ -117,6 +117,13 @@ class BaseKernel():
     def declared_action(self):
         return self._action
 
+    def _with_action(self, text):
+        """``text`` followed by the declared action, if any.
+
+        """
+        action = self.declared_action
+        return text if action is None else f"{text}@{action!r}"
+
     @property
     def action(self):
         if self._action is not None:
@@ -175,7 +182,7 @@ class PointKernel(BaseKernel):
 
     def __repr__(self):
         x = list(map(str, list(self.pt)))
-        return ','.join(x)
+        return self._with_action(','.join(x))
 
     def degree(self, interpolant_degree):
         return interpolant_degree
@@ -218,7 +225,7 @@ class VectorKernel(BaseKernel):
             x = list(map(str, list(self.pt)))
         else:
             x = [str(self.pt)]
-        return ','.join(x)
+        return self._with_action(','.join(x))
 
     def degree(self, interpolant_degree):
         return interpolant_degree
@@ -287,7 +294,7 @@ class BarycentricPolynomialKernel(BaseKernel):
         return 0 if self.shape == 0 else 1
 
     def __repr__(self):
-        return str(self.fn)
+        return self._with_action(str(self.fn))
 
     def degree(self, interpolant_degree):
         if self.shape != 0:
@@ -338,7 +345,7 @@ class PolynomialKernel(BaseKernel):
         return 0 if self.shape == 0 else 1
 
     def __repr__(self):
-        return str(self.fn)
+        return self._with_action(str(self.fn))
 
     def degree(self, interpolant_degree):
         if self.shape != 0:
@@ -397,7 +404,8 @@ class ComponentKernel(BaseKernel):
 
     def __repr__(self):
         if self.base_kernel is None:
-            return f"[{self.comp}]"
+            return self._with_action(f"[{self.comp}]")
+        # The base kernel's repr already carries its action.
         return f"{self.base_kernel}[{self.comp}]"
 
     def degree(self, interpolant_degree):
