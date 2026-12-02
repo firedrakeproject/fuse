@@ -3,9 +3,9 @@ import numpy as np
 from fuse import *
 from firedrake import *
 from finat.ufl import CellBackend
+from fuse.actions import HCurlAction, HDivAction
 from test_2d_examples_docs import construct_cg1, construct_dg1, construct_dg0_integral, construct_dg1_integral
 from test_convert_to_fiat import create_cg2, create_dg0, helmholtz_solve as helmholtz_solve2
-from fuse.tensor_products import HDiv as HDiv_fuse, HCurl as HCurl_fuse
 
 
 def create_cg3_interval(cell=None):
@@ -25,46 +25,39 @@ def create_cg3_interval(cell=None):
 
 
 def ned1_quad():
+    # The HCurl action on the DG factor lifts each product to a tangential
+    # component.
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
-    return HCurl_fuse(tensor_product(cg1, dg0).flatten()) + HCurl_fuse(tensor_product(dg0, cg1).flatten())
+    dg0 = construct_dg0_integral(action=HCurlAction)
+    return tensor_product(cg1, dg0).flatten() + tensor_product(dg0, cg1).flatten()
 
 
 def rt1_quad():
+    # The HDiv action on the DG factor lifts each product to a normal
+    # component.
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
-    return HDiv_fuse(tensor_product(cg1, dg0).flatten()) + HDiv_fuse(tensor_product(dg0, cg1).flatten())
+    dg0 = construct_dg0_integral(action=HDivAction)
+    return tensor_product(cg1, dg0).flatten() + tensor_product(dg0, cg1).flatten()
 
 
 def rt1_hex():
-    # In-plane (x, y) RT1-on-quad, extruded by a discontinuous interval in z.
-    h1 = HDiv_fuse(tensor_product(construct_cg1(), construct_dg0_integral()).flatten())
-    h2 = HDiv_fuse(tensor_product(construct_dg0_integral(), construct_cg1()).flatten())
-    x_component = HDiv_fuse(tensor_product(h1, construct_dg0_integral()))
-    y_component = HDiv_fuse(tensor_product(h2, construct_dg0_integral()))
-    # z-normal component: DG0-on-quad extruded by a continuous interval in z.
-    dg0_quad = tensor_product(construct_dg0_integral(), construct_dg0_integral()).flatten()
-    z_component = HDiv_fuse(tensor_product(dg0_quad, construct_cg1()))
-    return x_component + y_component + z_component
+    # Each component is CG along its normal and DG (HDiv action) across the
+    # face: the two lifted 1-forms wedge to the face's 2-form.
+    cg1 = construct_cg1()
+    dg0 = construct_dg0_integral(action=HDivAction)
+    return tensor_product(cg1, dg0, dg0) + tensor_product(dg0, cg1, dg0) + tensor_product(dg0, dg0, cg1)
 
 
 def ned1_hex():
-    # In-plane (x, y) tangential edge components (Nedelec-1st-kind-on-quad
-    # pieces), extruded by a continuous interval in z
-    ex = HCurl_fuse(tensor_product(construct_dg0_integral(), construct_cg1()).flatten())
-    ey = HCurl_fuse(tensor_product(construct_cg1(), construct_dg0_integral()).flatten())
-    x_component = HCurl_fuse(tensor_product(ex, construct_cg1()))
-    y_component = HCurl_fuse(tensor_product(ey, construct_cg1()))
-    # z-tangential component: bilinear (Q1) scalar quad extruded by a
-    # discontinuous interval in z.
-    cg1_quad = tensor_product(construct_cg1(), construct_cg1()).flatten()
-    z_component = HCurl_fuse(tensor_product(cg1_quad, construct_dg0_integral()))
-    return x_component + y_component + z_component
+    # Each component is DG (HCurl action) along its tangent, CG across it.
+    cg1 = construct_cg1()
+    dg0 = construct_dg0_integral(action=HCurlAction)
+    return tensor_product(dg0, cg1, cg1) + tensor_product(cg1, dg0, cg1) + tensor_product(cg1, cg1, dg0)
 
 
 def ned1_tensor():
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
+    dg0 = construct_dg0_integral(action=HCurlAction)
 
     CG_1 = FiniteElement("CG", "interval", 1)
     DG_0 = FiniteElement("DG", "interval", 0)
@@ -73,12 +66,12 @@ def ned1_tensor():
     P0P1 = TensorProductElement(DG_0, CG_1)
     vert = HCurlElement(P0P1)
     firedrake_ned1 = horiz + vert
-    return HCurl_fuse(tensor_product(cg1, dg0)) + HCurl_fuse(tensor_product(dg0, cg1)), firedrake_ned1
+    return tensor_product(cg1, dg0) + tensor_product(dg0, cg1), firedrake_ned1
 
 
 def rt1_tensor():
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
+    dg0 = construct_dg0_integral(action=HDivAction)
 
     CG_1 = FiniteElement("CG", "interval", 1)
     DG_0 = FiniteElement("DG", "interval", 0)
@@ -87,7 +80,7 @@ def rt1_tensor():
     P0P1 = TensorProductElement(DG_0, CG_1)
     RT_vert = HDivElement(P0P1)
     firedrake_rt1 = RT_horiz + RT_vert
-    return HDiv_fuse(tensor_product(cg1, dg0)) + HDiv_fuse(tensor_product(dg0, cg1)), firedrake_rt1
+    return tensor_product(cg1, dg0) + tensor_product(dg0, cg1), firedrake_rt1
 
 
 def helmholtz_solve(mesh, V):
@@ -494,8 +487,8 @@ def test_hdiv():
     np.set_printoptions(linewidth=90, precision=4, suppress=True)
 
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
-    fuse_rt1 = HDiv_fuse(tensor_product(cg1, dg0)) + HDiv_fuse(tensor_product(dg0, cg1))
+    dg0 = construct_dg0_integral(action=HDivAction)
+    fuse_rt1 = tensor_product(cg1, dg0) + tensor_product(dg0, cg1)
 
     CG_1 = FiniteElement("CG", "interval", 1)
     DG_0 = FiniteElement("DG", "interval", 0)
@@ -533,8 +526,8 @@ def test_hcurl():
     np.set_printoptions(linewidth=90, precision=4, suppress=True)
 
     cg1 = construct_cg1()
-    dg0 = construct_dg0_integral()
-    fuse_ncurl1 = HCurl_fuse(tensor_product(dg0, cg1)) + HCurl_fuse(tensor_product(cg1, dg0))
+    dg0 = construct_dg0_integral(action=HCurlAction)
+    fuse_ncurl1 = tensor_product(dg0, cg1) + tensor_product(cg1, dg0)
 
     CG_1 = FiniteElement("CG", "interval", 1)
     DG_0 = FiniteElement("DG", "interval", 0)
@@ -601,30 +594,45 @@ def test_hcurl_3d_orientation_consistency():
 
 
 def test_transforms():
-    edge = Point(1, [Point(0), Point(0)], vertex_num=2)
-    rev_edge = edge.orient(edge.group.members()[1])
-    from fuse.tensor_products import HDiv, HCurl
-    from fuse.element_construction import construct_interval_cgN
-    cg1 = construct_interval_cgN(1, edge)
-    rev_cg1 = construct_interval_cgN(1, rev_edge)
-    dg0 = construct_dg0_integral()
-    rev_dg0 = construct_dg0_integral(rev_edge)
+    # The value of a lifted product comes from its DG factor's action: the
+    # tangent along that factor for HCurl, the right hand rule normal of the
+    # factor's tangent for HDiv.
+    from gem.interpreter import evaluate
     import gem
-    v = gem.Literal(5)
-    print("HCurl")
-    print(HCurl(tensor_product(dg0, cg1)).gem_transformer(v))
-    print(HCurl(tensor_product(rev_dg0, cg1)).gem_transformer(v))
-    print(HCurl(tensor_product(cg1, dg0)).gem_transformer(v))
-    print(HCurl(tensor_product(cg1, rev_dg0)).gem_transformer(v))
-    print(HCurl(tensor_product(dg0, rev_cg1)).gem_transformer(v))
-    print(HCurl(tensor_product(rev_cg1, dg0)).gem_transformer(v))
-    print("HDiv")
-    print(HDiv(tensor_product(dg0, cg1)).gem_transformer(v))
-    print(HDiv(tensor_product(rev_dg0, cg1)).gem_transformer(v))
-    print(HDiv(tensor_product(cg1, dg0)).gem_transformer(v))
-    print(HDiv(tensor_product(cg1, rev_dg0)).gem_transformer(v))
-    print(HDiv(tensor_product(dg0, rev_cg1)).gem_transformer(v))
-    print(HDiv(tensor_product(rev_cg1, dg0)).gem_transformer(v))
+    cg1 = construct_cg1()
+    v = gem.Literal(5.0)
+
+    def value(elem):
+        return [float(evaluate([c])[0].arr) for c in elem.gem_transformer(v)]
+
+    dg0 = construct_dg0_integral(action=HCurlAction)
+    assert value(tensor_product(dg0, cg1)) == [5.0, 0.0]
+    assert value(tensor_product(cg1, dg0)) == [0.0, 5.0]
+    dg0 = construct_dg0_integral(action=HDivAction)
+    assert value(tensor_product(cg1, dg0)) == [5.0, 0.0]
+    assert value(tensor_product(dg0, cg1)) == [0.0, -5.0]
+    assert value(tensor_product(cg1, dg0, dg0)) == [5.0, 0.0, 0.0]
+    assert value(tensor_product(dg0, cg1, dg0)) == [0.0, -5.0, 0.0]
+    assert value(tensor_product(dg0, dg0, cg1)) == [0.0, 0.0, 5.0]
+
+
+def test_lifted_product_pullbacks():
+    cg1 = construct_cg1()
+    assert tensor_product(cg1, construct_dg0_integral(action=HCurlAction)).pullback() == "covariant Piola"
+    assert tensor_product(cg1, construct_dg0_integral(action=HDivAction)).pullback() == "contravariant Piola"
+    # No action on the DG factor: a scalar product.
+    assert tensor_product(cg1, construct_dg0_integral()).get_value_shape() == ()
+    # Three intervals with a single HDiv factor wedge to a 1-form, which a
+    # hodge proxy cannot represent in 3D.
+    with pytest.raises(ValueError):
+        tensor_product(cg1, cg1, construct_dg0_integral(action=HDivAction))
+
+
+def test_extruded_hex_lifting_not_implemented():
+    # Lifting a vector valued factor (an H(div) quad element extruded by an
+    # interval) is not implemented yet.
+    with pytest.raises(NotImplementedError):
+        tensor_product(rt1_quad(), construct_dg0_integral(action=HDivAction))
 
 
 def test_sum_fac():

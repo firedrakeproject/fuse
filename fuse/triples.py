@@ -113,14 +113,21 @@ class ElementTriple():
         `` matrices[dimension][entity_id][orientation_key]``
         Each matrix only transforms the DOFs on the entity referred to.
 
-        The transposed matrices are also provided, as ``reversed_matrices``.
-        Firedrake maps coefficients into the reference basis with ``M`` and
-        maps assembled tensors back with ``reversed_matrices`` (rows) and
-        ``M`` (columns of a bilinear form), so the pair must be transposes:
-        a bilinear form then assembles as ``M.T A M``. The inverse only
-        coincides with the transpose for signed permutations; moment DOFs on
-        faces (e.g. degree 2 N1curl on tets) give non-orthogonal blocks, and
-        the inverse produced asymmetric, indefinite mass matrices.
+        The inverse matrices are also provided, as ``reversed_matrices``.
+        Firedrake maps coefficients into the reference basis with ``M``; the
+        inverse maps DOF values back, so that reading and writing a Function
+        round-trips (interpolation relies on this).
+
+        Assembled dual objects transform differently: a residual maps back
+        with ``M.T`` and a bilinear form assembles as ``M.T A M``. The inverse
+        and the transpose coincide only for signed permutations. For moment
+        DOFs with non-orthogonal blocks (e.g. degree 2 N1curl on tets),
+        Firedrake currently applies the inverse to residuals and matrix rows
+        too, giving ``M^-1 A M`` and ``M^-1 b``: linear solves are unaffected
+        (the system is left-multiplied by an invertible matrix), but the
+        assembled matrix is not symmetric. The fix belongs in Firedrake's
+        packing, which knows whether a tensor is primal or dual; replacing
+        the inverse by the transpose here breaks interpolation.
         """
         dofs = self.generate()
         n = len(dofs)
@@ -149,7 +156,7 @@ class ElementTriple():
                         g = self.cell.extend_entity_symmetry(entity, entity.orientation_key_to_member(key))
                         block = action(g)[np.ix_(rows, rows)]
                         M[np.ix_(rows, rows)] = block
-                        R[np.ix_(rows, rows)] = block.T
+                        R[np.ix_(rows, rows)] = np.linalg.inv(block)
                     matrices[dim][e_id][key] = M
                     reversed_matrices[dim][e_id][key] = R
         self.pure_perm = self.perm and all(is_permutation_matrix(M) for by_entity in matrices.values()
@@ -365,8 +372,8 @@ class ElementTriple():
         return A, new_coeffs_flat
 
     def reverse_dof_perms(self, matrices):
-        # Transpose, not inverse: see setup_matrices.
-        return {dim: {e: {k: M.T for k, M in by_key.items()} for e, by_key in by_entity.items()}
+        # The inverse, not the transpose: see setup_matrices.
+        return {dim: {e: {k: np.linalg.inv(M) for k, M in by_key.items()} for e, by_key in by_entity.items()}
                 for dim, by_entity in matrices.items()}
 
     def _entity_associations(self, dofs, overall=True):

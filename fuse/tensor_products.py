@@ -1,5 +1,6 @@
 from fuse.triples import ElementTriple
 from fuse.cells import TensorProductPoint
+from fuse.actions import FormAction
 import numpy as np
 from finat.ufl import TensorProductElement, FuseElement, HDivElement, HCurlElement
 from itertools import product, permutations
@@ -94,10 +95,15 @@ class TensorProductTriple(ElementTriple):
         if len(factors) < 2:
             raise ValueError("Cannot create a tensor product with fewer than 2 factors")
         self.factors = factors
-        pullback = set(f.pullback() for f in factors) - {"identity"}
-        if len(pullback) > 1:
-            raise ValueError("Tensor product factors must only contain 1 type of non-identity pullback.")
-        self._pullback = pullback.pop() if pullback else "identity"
+        # The product's own kernel action, induced by lifting each factor's
+        # action through its injection into the product cell. None when the
+        # product is scalar valued.
+        self.product_action = _product_action(self.factors)
+        if self.product_action is None:
+            pullback = set(f.pullback() for f in factors) - {"identity"}
+            if len(pullback) > 1:
+                raise ValueError("Tensor product factors must only contain 1 type of non-identity pullback.")
+            self._pullback = pullback.pop() if pullback else "identity"
         larger = lambda a, b: a if a >= b else b
         self.spaces = [reduce(larger, (f.spaces[0] for f in factors)),
                        reduce(larger, (f.spaces[1] for f in factors))]
@@ -115,8 +121,8 @@ class TensorProductTriple(ElementTriple):
             self.cell = self.cell.flatten()
         self.dofs = self.generate()
 
-        self.mat_transformer = getattr(self, "mat_transformer", None)
-        self.proxy = getattr(self, "proxy", None)
+        self.proxy = None if self.product_action is None else self.product_action.proxy
+        self.gem_transformer = None if self.product_action is None else _lifted_value_transform(self.factors)
         self.apply_matrices = matrices
         if self.apply_matrices:
             self.setup_matrices()
@@ -127,10 +133,42 @@ class TensorProductTriple(ElementTriple):
     def sub_elements(self):
         return self.factors
 
+    def _dimension(self):
+        return sum(f.cell.get_spatial_dimension() for f in self.factors)
+
     def pullback(self):
+        if getattr(self, "product_action", None) is not None:
+            return self.product_action.pullback(self._dimension())
         return self._pullback
 
+    def get_value_shape(self):
+        if getattr(self, "product_action", None) is not None:
+            return (self._dimension(),)
+        return super().get_value_shape()
+
+    @property
+    def base_element(self):
+        """The product before its values are lifted: what FInAT tabulates
+        inside the H(div)/H(curl) wrapper. A scalar product is its own base."""
+        if getattr(self, "product_action", None) is None:
+            return self
+        return _UnliftedProduct(self)
+
+    def to_ufl(self):
+        ufl_sub_elements = [e.to_ufl() for e in self.sub_elements]
+        if self.flat:
+            element = FuseElement(self, self.cell.to_ufl())
+        else:
+            element = TensorProductElement(*ufl_sub_elements, cell=self.cell.to_ufl(), triple=self)
+        if getattr(self, "product_action", None) is None:
+            return element
+        if self.proxy == "hodge":
+            return HDivElement(element, transform=self.gem_transformer)
+        return HCurlElement(element, self.gem_transformer)
+
     def sobolev_space(self):
+        if getattr(self, "product_action", None) is not None:
+            return self.product_action.sobolev_space(self._dimension())[0]
         spaces = {f.sobolev_space() for f in self.factors}
         if len(spaces) != 1:
             raise NotImplementedError(f"Tensor products of factors in different Sobolev spaces ({', '.join(sorted(spaces))}) are not supported yet")
@@ -176,11 +214,10 @@ class TensorProductTriple(ElementTriple):
                     os = list(product(*([mat.keys() for mat in mats])))
                     for o in os:
                         sub_mats = [mat[o_f][np.ix_(ent_id, ent_id)] for mat, o_f, ent_id in zip(mats, o, ent_ids)]
-                        if self.mat_transformer is not None:
-                            o_classes = [f.cell.orientation_key_to_member(o_f) for f, o_f in zip(self.factors, o)]
-                            combined_sub_mat = self.mat_transformer(*sub_mats, o_classes)
-                        else:
-                            combined_sub_mat = reduce(lambda acc, x: np.kron(acc, x), sub_mats)
+                        # Lifted DOFs transform as their factors do (the
+                        # factor actions already carry any change of value),
+                        # so the product's matrix is the Kronecker product.
+                        combined_sub_mat = reduce(lambda acc, x: np.kron(acc, x), sub_mats)
                         new_o = comp_os[dim][o]
                         if new_o in sub_mat.keys():
                             sub_mat[new_o][np.ix_(ent_dofs, ent_dofs)] = np.matmul(sub_mat[new_o][np.ix_(ent_dofs, ent_dofs)], combined_sub_mat)
@@ -454,12 +491,6 @@ class TensorProductTriple(ElementTriple):
                 "orientations a flattened cell requires" % (self,))
         return super().to_fiat()
 
-    def to_ufl(self):
-        ufl_sub_elements = [e.to_ufl() for e in self.sub_elements]
-        if self.flat:
-            return FuseElement(self, self.cell.to_ufl())
-        return TensorProductElement(*ufl_sub_elements, cell=self.cell.to_ufl(), triple=self)
-
     def __add__(self, other):
         # assert self.cell == other.cell
         assert self.spaces[0].shape == other.spaces[0].shape
@@ -498,41 +529,71 @@ def _measured_direction(proxy, basis):
     raise ValueError("Immersion of HDiv edges not defined in 3D")
 
 
-def compute_matrix_transform(proxy, cell, o):
-    dim = cell.get_spatial_dimension()
-    bvs = np.array(cell.basis_vectors())
-    new_bvs = np.array(cell.orient(~o).basis_vectors())
-    if bvs.shape[0] != dim:
-        # basis_vectors() gives one vector per non-reference vertex, which
-        # only forms a square (invertible) basis for simplices (vertex
-        # count == dim + 1). For non-simplex cells (e.g. a quadrilateral
-        # face of a hex), the vectors from the reference vertex to its two
-        # adjacent vertices (the first `dim` entries) already form a valid
-        # basis; later entries are redundant (e.g. diagonals).
-        bvs = bvs[:dim]
-        new_bvs = new_bvs[:dim]
-    basis_change = np.matmul(new_bvs, np.linalg.inv(bvs))
-    # if len(ent_dofs_ids) == basis_change.shape[0]:
-    #     sub_mat = basis_change
-    # elif len(dof_gen_class[dim].g2.members()) == 2 and len(ent_dofs_ids) == 1:
-    #     # equivalently g1 trivial
-    #     sub_mat = trace.manipulate_basis(basis_change)
-    # else:
-    # case where value change is a restriction of the full transformation of the basis
-    value_change = _measured_direction(proxy, basis_change)
-    # sub_mat = np.kron((~o).matrix_form(), value_change)
-    return value_change
+def _factor_form(factor):
+    """The resolved kernel action of a factor's DOFs, as ``(k, proxy)``.
+
+    Every DOF of a factor must carry the same action. Vector valued factors
+    (rank 1 kernels, e.g. an H(div) element on a quadrilateral used to build
+    an extruded hexahedral element) are not supported yet: lifting them needs
+    the Hodge star of the factor's own proxy as well as the injection.
+    """
+    if factor.get_value_shape() != ():
+        raise NotImplementedError(
+            "Lifting a vector valued tensor product factor (e.g. an extruded hexahedral "
+            "H(div)/H(curl) element) is not implemented")
+    if isinstance(factor, TensorProductTriple):
+        # A scalar product used as a factor (e.g. Q1 on a quadrilateral):
+        # its own factors' forms wedge to a form of the summed degree, and
+        # being scalar valued none of them asked for a vector proxy.
+        forms = {_factor_form(f) for f in factor.sub_elements} if not hasattr(factor, "factors") \
+            else {(sum(k for k, _ in map(_factor_form, factor.factors)), "scalar")}
+        if len(forms) != 1:
+            raise NotImplementedError(f"Tensor product factor {factor!r} mixes kernel actions {forms}")
+        return forms.pop()
+    actions ={dof.lifted_action() for dof in factor.generate()}
+    if len(actions) != 1:
+        raise NotImplementedError(f"Tensor product factor {factor!r} mixes kernel actions {actions}")
+    action, = actions
+    if not isinstance(action, FormAction):
+        raise NotImplementedError(f"Cannot lift the kernel action {action!r} of a tensor product factor")
+    return action.k, action.proxy
+
+
+def _product_action(factors):
+    """The kernel action of a tensor product, induced by its factors'.
+
+    Each factor's action lifted through its injection into the product cell
+    gives a form of degree ``k_i`` on the factor's axes; the product is their
+    wedge, a form of degree ``sum(k_i)``. A factor whose proxy is ``"flat"``
+    or ``"hodge"`` asks for the product to be identified with a vector that
+    way, giving an H(curl) or H(div) element; all such factors must agree.
+    Returns None for a scalar valued product (only 0-forms and scalar
+    proxies).
+    """
+    forms = [_factor_form(f) for f in factors]
+    proxies = {proxy for k, proxy in forms if k > 0 and proxy != "scalar"}
+    if not proxies:
+        return None
+    if len(proxies) > 1:
+        raise ValueError(f"Tensor product factors ask for different proxies {sorted(proxies)}")
+    proxy, = proxies
+    k = sum(k for k, _ in forms)
+    n = sum(f.cell.get_spatial_dimension() for f in factors)
+    if not ((proxy == "flat" and k == 1) or (proxy == "hodge" and k == n - 1)):
+        raise ValueError(f"The factors' forms wedge to a {k}-form, which a {proxy} proxy "
+                         f"cannot represent in {n} dimensions")
+    return FormAction(k, proxy)
 
 
 def _hodge_normal(span):
     """Normal to the hyperplane spanned by the rows of ``span``, an
     ``(n - 1) x n`` array: ``N_i = (-1)**i det(span without column i)``.
 
-    This is the convention ``_measured_direction`` uses for the orientation
-    sign changes, extended to any dimension: ``(t_1, -t_0)`` for a single
-    tangent in 2D, the cross product in 3D, and ``1`` on an interval (no
-    spanning vectors). Values and orientation matrices must take normals from
-    the same rule, else facets aligned with different axes disagree on sign.
+    This is the convention ``_measured_direction`` and ``FormAction``'s lift
+    use, extended to any dimension: ``(t_1, -t_0)`` for a single tangent in
+    2D, the cross product in 3D, and ``1`` on an interval (no spanning
+    vectors). Values and orientation matrices must take normals from the same
+    rule, else facets aligned with different axes disagree on sign.
     """
     span = np.asarray(span, dtype=float)
     n = span.shape[1]
@@ -541,180 +602,54 @@ def _hodge_normal(span):
     return np.array([(-1) ** i * np.linalg.det(np.delete(span, i, axis=1)) for i in range(n)])
 
 
-def _coordinate_span(scale, axes, coords):
-    """Rows ``scale[j] e_j`` for ``j`` in ``axes``, in the coordinates ``coords``."""
-    return np.array([[scale[j] if c == j else 0.0 for c in coords] for j in axes],
-                    dtype=float).reshape(len(axes), len(coords))
+def _lifted_value_transform(factors):
+    """The value of a lifted tensor product of scalar valued factors.
 
+    Lifting a factor through its injection ``iota`` maps a 0-form to itself
+    and a 1-form ``v`` on an interval to ``v (D iota)``, i.e. ``v dx_j`` on
+    the factor's axis ``j``. The product is the wedge of the lifted forms:
 
-def select_fuse_transformer(proxy, element):
-    """Value and orientation transformers for an H(div) (``"hodge"``) or
-    H(curl) (``"flat"``) wrapper around a tensor product of any number of
-    factors.
+    * H(curl) (a 1-form, ``"flat"``): one factor carries ``dx_j``, so the
+      value is ``v e_j`` scaled by that interval's basis vector;
+    * H(div) (an (n-1)-form, ``"hodge"``): every axis but ``j`` carries a
+      1-form, and ``*(dx_0 ^ ... (no j) ... ^ dx_{n-1})`` is the normal
+      ``_hodge_normal`` gives for the spanning vectors of the other axes,
+      e.g. ``+e_x, -e_y, +e_z`` for three intervals.
 
-    Each factor occupies a block of the product cell's axes and carries a
-    form of its own degree; the product is their wedge. A factor is
-    *wrapped* when it is already an H(div)/H(curl) element (vector valued on
-    its own axes) and *unwrapped* when scalar valued.
-
-    H(curl), a 1-form: exactly one factor carries the 1-form, either wrapped
-    (covariant) or an unwrapped DG interval; the others are scalar 0-forms.
-    Its tangential value goes on its own axes.
-
-    H(div), an (n-1)-form: every factor but one is an unwrapped top form
-    (form degree equal to its dimension, e.g. DG); the remaining *deficient*
-    factor is an unwrapped CG interval or a wrapped 2D element. The value is
-    the normal flux on the deficient factor's axes. Its sign and scale come
-    from ``_hodge_normal`` of the spanning vectors of the other axes, the
-    same rule the orientation matrices use, so e.g. three intervals give
-    ``+e_x, -e_y, +e_z``.
-
-    Orientation: reversing an unwrapped factor that carries a top form flips
-    the measured direction, so the factor matrices are multiplied by its
-    ``compute_matrix_transform``. Wrapped factors account for their own
-    orientations; unwrapped 0-forms change nothing.
-
-    Returns ``(gem_transform, mat_transformer)``.
+    Returns the gem transform taking the scalar product value to the vector.
     """
     import gem
-    subs = element.sub_elements
-    dims = [fe.cell.get_spatial_dimension() for fe in subs]
-    ks = [fe.form_degree for fe in subs]
-    wrapped = [fe.pullback() != "identity" for fe in subs]
-    offsets = np.cumsum([0] + dims)
-    axes = [list(range(offsets[i], offsets[i + 1])) for i in range(len(subs))]
-    n = int(offsets[-1])
-    scale = np.ones(n)
-    for fe, ax in zip(subs, axes):
-        if len(ax) == 1:
-            scale[ax[0]] = float(fe.cell.basis_vectors()[0][0])
-
-    def unsupported():
-        return NotImplementedError(
-            "No %s transformer for factors with form degrees %s, dimensions %s, pullbacks %s"
-            % ({"hodge": "H(div)", "flat": "H(curl)"}[proxy], ks, dims, [fe.pullback() for fe in subs]))
-
+    forms = [_factor_form(f) for f in factors]
+    proxy = _product_action(factors).proxy
+    n = len(factors)
+    if any(f.cell.get_spatial_dimension() != 1 for f in factors):
+        raise NotImplementedError("Lifting tensor products of factors that are not intervals is not implemented")
+    scale = np.array([float(f.cell.basis_vectors()[0][0]) for f in factors])
     if proxy == "flat":
-        active = [i for i in range(len(subs)) if wrapped[i] or ks[i] > 0]
-        if len(active) != 1:
-            raise unsupported()
-        a, = active
-        if wrapped[a]:
-            if subs[a].pullback() != "covariant Piola":
-                raise unsupported()
-            local = lambda v: [gem.Indexed(v, (j,)) for j in range(dims[a])]
-            coeffs = [1.0] * dims[a]
-            signed = []
-        else:
-            if (ks[a], dims[a]) != (1, 1):
-                raise unsupported()
-            local = lambda v: [v]
-            coeffs = [scale[axes[a][0]]]
-            signed = [a]
-    elif proxy == "hodge":
-        top = [i for i in range(len(subs)) if not wrapped[i] and ks[i] == dims[i]]
-        deficient = [i for i in range(len(subs)) if i not in top]
-        if len(deficient) != 1:
-            raise unsupported()
-        a, = deficient
-        if wrapped[a] and subs[a].pullback() == "contravariant Piola":
-            local = lambda v: [gem.Indexed(v, (j,)) for j in range(dims[a])]
-        elif wrapped[a] and subs[a].pullback() == "covariant Piola" and dims[a] == 2:
-            # The 2D Hodge star of the tangential proxy is the in-plane flux.
-            local = lambda v: [gem.Indexed(v, (1,)), gem.Product(gem.Literal(-1), gem.Indexed(v, (0,)))]
-        elif not wrapped[a] and (ks[a], dims[a]) == (0, 1):
-            local = lambda v: [v]
-        else:
-            raise unsupported()
-        block = axes[a]
-        everything = list(range(n))
-        # Normal in the product cell over the normal within the deficient
-        # factor's own axes: the wrapped factor's flux is already measured
-        # against the latter.
-        coeffs = [_hodge_normal(_coordinate_span(scale, [j for j in everything if j != axis], everything))[axis]
-                  / _hodge_normal(_coordinate_span(scale, [j for j in block if j != axis], block))[block.index(axis)]
-                  for axis in block]
-        signed = [i for i in top if dims[i] > 0]
+        j, = [i for i, (k, _) in enumerate(forms) if k == 1]
+        value = scale[j]
     else:
-        raise ValueError("Unknown proxy %r" % (proxy,))
+        j, = [i for i, (k, _) in enumerate(forms) if k == 0]
+        others = [i for i in range(n) if i != j]
+        span = np.array([[scale[i] if c == i else 0.0 for c in range(n)] for i in others]).reshape(len(others), n)
+        value = _hodge_normal(span)[j]
 
-    def gem_transform(v):
+    def transform(v):
         out = [gem.Zero()] * n
-        for axis, c, value in zip(axes[a], coeffs, local(v)):
-            out[axis] = value if c == 1 else gem.Product(gem.Literal(c), value)
+        out[j] = v if value == 1 else gem.Product(gem.Literal(value), v)
         return out
 
-    def mat_transformer(*args):
-        *sub_mats, o = args
-        sign = 1.0
-        for i in signed:
-            sign *= np.asarray(compute_matrix_transform(proxy, subs[i].cell, o[i]), dtype=float).ravel()[0]
-        return sign * reduce(np.kron, sub_mats)
-
-    return gem_transform, mat_transformer
+    return transform
 
 
-class HDiv(TensorProductTriple):
+class _UnliftedProduct:
+    """A lifted tensor product seen before its values are lifted, for FInAT to
+    tabulate inside the H(div)/H(curl) wrapper."""
 
-    def __init__(self, tensor_element):
-        self.base_element = tensor_element
-        self.gem_transformer, self.mat_transformer = self.select_fuse_hdiv_transformer(tensor_element)
-        self.proxy = "hodge"
-        super(HDiv, self).__init__(*tensor_element.factors, flat=tensor_element.flat, symmetric=tensor_element.requested_symmetric, matrices=tensor_element.apply_matrices)
-
-    def pullback(self):
-        return "contravariant Piola"
-
-    def sobolev_space(self):
-        return "HDiv"
-
-    def get_value_shape(self):
-        return (self.cell.get_spatial_dimension(),)
+    def __init__(self, triple):
+        self.triple = triple
 
     def to_ufl(self):
-        return HDivElement(super(HDiv, self).to_ufl(), transform=self.gem_transformer)
-
-    def repr(self):
-        return "HDiv(" + super(HDiv, self).repr() + ")"
-
-    def select_fuse_hdiv_transformer(self, element):
-        return select_fuse_transformer("hodge", element)
-
-    def flatten(self):
-        return HDiv(self.base_element.flatten())
-
-    def unflatten(self):
-        return HDiv(self.base_element.unflatten())
-
-
-class HCurl(TensorProductTriple):
-
-    def __init__(self, tensor_element):
-        self.base_element = tensor_element
-        self.gem_transformer, self.mat_transformer = self.select_fuse_hcurl_transformer(tensor_element)
-        self.proxy = "flat"
-        super(HCurl, self).__init__(*tensor_element.factors, flat=tensor_element.flat, symmetric=tensor_element.requested_symmetric, matrices=tensor_element.apply_matrices)
-
-    def pullback(self):
-        return "covariant Piola"
-
-    def sobolev_space(self):
-        return "HCurl"
-
-    def get_value_shape(self):
-        return (self.cell.get_spatial_dimension(),)
-
-    def to_ufl(self):
-        return HCurlElement(super(HCurl, self).to_ufl(), self.gem_transformer)
-
-    def repr(self):
-        return "HCurl(" + super(HCurl, self).repr() + ")"
-
-    def select_fuse_hcurl_transformer(self, element):
-        return select_fuse_transformer("flat", element)
-
-    def flatten(self):
-        return HCurl(self.base_element.flatten())
-
-    def unflatten(self):
-        return HCurl(self.base_element.unflatten())
+        triple = self.triple
+        return TensorProductElement(*[f.to_ufl() for f in triple.factors],
+                                    cell=triple.cell.to_ufl(), triple=triple)
