@@ -6,9 +6,6 @@ from recursivenodes import recursive_nodes
 import itertools
 from functools import reduce
 from operator import mul
-# Aliased to avoid clashing with the HDiv/HCurl interpolation-space tags
-# already brought in by `from fuse import *`.
-from fuse.tensor_products import HDiv as HDivTP, HCurl as HCurlTP
 
 
 def convert_to_generation(coords, verts, return_idx=False):
@@ -471,11 +468,17 @@ def construct_interval_cgN(deg, cell=None):
     return cg
 
 
-def construct_interval_dgN_integral(deg, cell=None):
+def construct_interval_dgN_integral(deg, cell=None, action=None):
+    """DG on an interval with integral moments.
+
+    ``action`` is the kernel action of the moments: none (a scalar), or a
+    1-form action, ``HCurl`` or ``HDiv``, which a tensor product lifts into an
+    H(curl) (tangential) or H(div) (normal) component.
+    """
     if cell is None:
         cell = line()
     Pk = PolynomialSpace(deg)
-    dofs = lagrange_facet_fns(cell, deg)
+    dofs = lagrange_facet_fns(cell, deg, action=action)
     dg = ElementTriple(cell, (Pk, C0), dofs)
     assert len(dg.generate()) == deg + 1
     return dg
@@ -715,20 +718,23 @@ def construct_hex_dgN(deg):
 
 def construct_quad_rtN(deg):
     cgN = construct_interval_cgN(deg)
-    dgNm1 = construct_interval_dgN_integral(deg - 1)
-    # Enriched first, then flattened: the sum is the smallest object whose
-    # DOF set is closed under the axis swap, so flattening a component on
-    # its own would bury a non-symmetric flat element inside the sum.
-    elem = (HDivTP(tensor_product(cgN, dgNm1)) + HDivTP(tensor_product(dgNm1, cgN))).flatten()
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HDiv)
+    # The DG factor's HDiv action lifts each product into a normal
+    # component. Enriched first, then flattened: the sum is the smallest
+    # object whose DOF set is closed under the axis swap, so flattening a
+    # component on its own would bury a non-symmetric flat element inside
+    # the sum.
+    elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
     assert len(elem.generate()) == 2 * deg * (deg + 1)
     return elem
 
 
 def construct_quad_ndN(deg):
     cgN = construct_interval_cgN(deg)
-    dgNm1 = construct_interval_dgN_integral(deg - 1)
-    # See construct_quad_rtN: enriched first, then flattened.
-    elem = (HCurlTP(tensor_product(cgN, dgNm1)) + HCurlTP(tensor_product(dgNm1, cgN))).flatten()
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
+    # See construct_quad_rtN: the HCurl action lifts to a tangential
+    # component; enriched first, then flattened.
+    elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
     assert len(elem.generate()) == 2 * deg * (deg + 1)
     return elem
 
@@ -740,12 +746,14 @@ def construct_hex_rtN(deg):
     # (quadrilateral x interval) singles out z, which an unstructured mesh
     # does not, and gives the top/bottom faces a different factor structure
     # from the sides.
+    # The two DG factors carry HDiv actions: their lifted 1-forms wedge to a
+    # 2-form, identified with the normal along the CG axis.
     # Enriched first, then flattened: see construct_quad_rtN.
     cgN = construct_interval_cgN(deg)
-    dgNm1 = construct_interval_dgN_integral(deg - 1)
-    elem = (HDivTP(tensor_product(cgN, dgNm1, dgNm1))
-            + HDivTP(tensor_product(dgNm1, cgN, dgNm1))
-            + HDivTP(tensor_product(dgNm1, dgNm1, cgN))).flatten()
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HDiv)
+    elem = (tensor_product(cgN, dgNm1, dgNm1)
+            + tensor_product(dgNm1, cgN, dgNm1)
+            + tensor_product(dgNm1, dgNm1, cgN)).flatten()
     assert len(elem.generate()) == 3 * deg**2 * (deg + 1)
     return elem
 
@@ -754,10 +762,10 @@ def construct_hex_ndN(deg):
     # Each component is a product of three intervals, DG along its tangent
     # and CG across it: see construct_hex_rtN.
     cgN = construct_interval_cgN(deg)
-    dgNm1 = construct_interval_dgN_integral(deg - 1)
-    elem = (HCurlTP(tensor_product(dgNm1, cgN, cgN))
-            + HCurlTP(tensor_product(cgN, dgNm1, cgN))
-            + HCurlTP(tensor_product(cgN, cgN, dgNm1))).flatten()
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
+    elem = (tensor_product(dgNm1, cgN, cgN)
+            + tensor_product(cgN, dgNm1, cgN)
+            + tensor_product(cgN, cgN, dgNm1)).flatten()
     assert len(elem.generate()) == 3 * (deg + 1)**2 * deg
     return elem
 

@@ -30,10 +30,10 @@ def construct_dg1():
     return dg1
 
 
-def construct_dg0_integral(edge=None):
+def construct_dg0_integral(edge=None, action=None):
     if not edge:
         edge = Point(1, [Point(0), Point(0)], vertex_num=2)
-    xs = [DOF(L2Pairing(), VectorKernel(0.5))]
+    xs = [DOF(L2Pairing(), VectorKernel(0.5, action=action))]
     dg0 = ElementTriple(edge, (P0, C0), DOFGenerator(xs, S1))
     return dg0
 
