@@ -236,3 +236,79 @@ def test_3d_rt_construction(deg):
     assert np.allclose(np.linalg.norm(my_vals.T - fiat_vals.T @ x), 0)
     assert np.allclose(np.linalg.norm(fiat_vals.T - my_vals.T @ x1), 0)
     assert np.allclose(res, 0)
+
+
+def serendipity_exponents(deg):
+    """Monomial exponents for the scalar 2D serendipity space."""
+    return [
+        (i, j)
+        for i in range(deg + 2)
+        for j in range(deg + 2)
+        if (i if i >= 2 else 0)
+         + (j if j >= 2 else 0) <= deg
+    ]
+
+
+def monomial_tabulation(deg, points):
+    """Evaluate the expected serendipity monomials."""
+    x, y = points.T
+
+    return np.array([
+        x**i * y**j
+        for i, j in serendipity_exponents(deg)
+    ])
+
+
+def same_span(A, B, rtol=1e-9):
+    """Check equality of row spaces using SVD."""
+    def row_basis(M):
+        _, s, vh = np.linalg.svd(M, full_matrices=False)
+
+        if len(s) == 0 or s[0] == 0:
+            return vh[:0]
+
+        rank = np.sum(s > rtol * s[0])
+        return vh[:rank]
+
+    QA = row_basis(A)
+    QB = row_basis(B)
+
+    if QA.shape != QB.shape:
+        return False
+
+    # Orthogonal projector comparison
+    return np.allclose(
+        QA.T @ QA,
+        QB.T @ QB,
+        rtol=rtol,
+        atol=rtol,
+    )
+
+@pytest.mark.parametrize("deg", [1, 2, 3, 4])
+def test_serendipity_space(deg):
+    cell = polygon(4)
+    ref_el = cell.to_fiat()
+    sd = ref_el.get_spatial_dimension()
+    x = sp.Symbol("x")
+    y = sp.Symbol("y")
+
+    S = PolynomialSpace(deg) + PolynomialSpace(0)*(x**deg*y) + PolynomialSpace(0)*(x*y**deg)
+    on_space = S.to_ON_polynomial_set(cell)
+
+    # Use more evaluation points than basis functions.
+    rng = np.random.default_rng(12345)
+    points = rng.uniform(0.1, 0.9, (200, 2))
+
+    # Tabulate FUSE's converted space.
+    F = on_space.tabulate(points)[(0, 0)]
+
+    # Independently tabulate the expected space.
+    S = monomial_tabulation(deg, points)
+
+    expected_dim = len(serendipity_exponents(deg))
+
+    assert on_space.get_num_members() == expected_dim
+    assert np.linalg.matrix_rank(F) == expected_dim
+    assert np.linalg.matrix_rank(S) == expected_dim
+    assert same_span(F, S)
+

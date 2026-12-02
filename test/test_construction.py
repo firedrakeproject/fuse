@@ -19,7 +19,7 @@ def test_construction3d(col, k, deg):
     elem.to_fiat()
 
 
-quad_params = [(2, k, deg) for deg in list(range(1, 4)) for k in [0, 1, 2, 3]]
+quad_params = [(col, k, deg) for deg in list(range(1, 4)) for k in [0, 1, 2, 3] for col in [2, 3]]
 
 
 @pytest.mark.parametrize("col,k,deg", quad_params)
@@ -52,9 +52,11 @@ def project_only(V, mesh, expr):
 
 cg_quad_params = [(2, 0, deg, deg + 0.75) for deg in list(range(1, 4))]
 dg_quad_params = [(2, 3, deg, deg + 0.75) for deg in list(range(0, 3))]
+s_quad_params = [(3, 0, deg, deg + 0.75) for deg in list(range(1, 5))]
+dpc_quad_params = [(3, 3, deg, deg + 0.75) for deg in list(range(1, 4))]
 
 
-@pytest.mark.parametrize("col,k,deg,conv_rate", cg_quad_params + dg_quad_params)
+@pytest.mark.parametrize("col,k,deg,conv_rate", cg_quad_params + dg_quad_params + s_quad_params + dpc_quad_params)
 def test_convergence_quad(col, k, deg, conv_rate):
     elem = periodic_table(col, 2, k, deg)
     scale_range = range(3, 6)
@@ -77,9 +79,10 @@ def test_convergence_quad(col, k, deg, conv_rate):
 
 nd_quad_params = [(2, 1, deg, deg - 0.2) for deg in list(range(1, 4))]
 rt_quad_params = [(2, 2, deg, deg - 0.2) for deg in list(range(1, 4))]
+bdmc_quad_params = [(3, k, deg, deg + 0.75) for deg in list(range(1, 4)) for k in [1, 2]]
 
 
-@pytest.mark.parametrize("col,k,deg,conv_rate", nd_quad_params + rt_quad_params)
+@pytest.mark.parametrize("col,k,deg,conv_rate", nd_quad_params + rt_quad_params + bdmc_quad_params)
 def test_convergence_quad_vec(col, k, deg, conv_rate):
     elem = periodic_table(col, 2, k, deg)
     scale_range = range(3, 6)
