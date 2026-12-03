@@ -28,6 +28,7 @@ def row_space(M, tol=1e-10):
 @pytest.mark.parametrize("k", references.keys())
 @pytest.mark.parametrize("deg", [1, 2, 3, 4, 5])
 def test_serendipity_column(k, deg):
+    # Fourth column of Periodic table
     fe = periodic_table(3, 2, k, deg).to_fiat()
     ref = references[k](UFCQuadrilateral(), deg)
 
