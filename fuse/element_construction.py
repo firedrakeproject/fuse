@@ -443,6 +443,45 @@ def construct_tet_cgN(deg):
     return cg
 
 
+def construct_interval_cgN(deg, cell=None):
+    if cell is None:
+        cell = line()
+    vert = cell.vertices()[0]
+
+    xs = [DOF(DeltaPairing(), PointKernel(()))]
+    dg0 = ElementTriple(vert, (P0, C0), DOFGenerator(xs, S1))
+    v_xs = [immerse(cell, dg0)]
+    v_dofs = [DOFGenerator(v_xs, get_cyc_group(len(cell.vertices())))]
+
+    points = recursive_nodes(1, deg, domain="equilateral")[1:-1].flatten()
+
+    Pk = PolynomialSpace(deg)
+    sym_points = [DOF(DeltaPairing(), PointKernel((pt,))) for pt in points[:len(points)//2]]
+    sym_dofs = [DOFGenerator([pt], S2) for pt in sym_points]
+    if 0 in points:
+        centre_dof = [DOFGenerator([DOF(DeltaPairing(), PointKernel((0,)))], S1)]
+    else:
+        centre_dof = []
+
+    cg = ElementTriple(cell, (Pk, C0), v_dofs + sym_dofs + centre_dof)
+    assert len(cg.generate()) == deg + 1
+    return cg
+
+
+def construct_interval_dgN_integral(deg, cell=None, action=None):
+    """DG on an interval with integral moments.
+
+    ``action`` is the kernel action of the moments
+    """
+    if cell is None:
+        cell = line()
+    Pk = PolynomialSpace(deg)
+    dofs = lagrange_facet_fns(cell, deg, action=action)
+    dg = ElementTriple(cell, (Pk, C0), dofs)
+    assert len(dg.generate()) == deg + 1
+    return dg
+
+
 def construct_tri_ndN(deg):
     cell = polygon(3)
     edge = cell.edges()[0]
@@ -642,9 +681,93 @@ def construct_dgNminus(dim):
     return construct_dim_dgNminus
 
 
+# The factors below are deliberately shared rather than rebuilt per axis:
+# an axis permutation is resolved by matching DOFs across axes, and DOFs
+# compare by identity, so axes built from separate calls never match.
+
+
+def construct_quad_cgN(deg):
+    A = construct_interval_cgN(deg)
+    elem = tensor_product(A, A).flatten()
+    assert len(elem.generate()) == (deg + 1)**2
+    return elem
+
+
+def construct_hex_cgN(deg):
+    A = construct_interval_cgN(deg)
+    elem = symmetric_tensor_product(A, A, A).flatten()
+    assert len(elem.generate()) == (deg + 1)**3
+    return elem
+
+
+def construct_quad_dgN(deg):
+    A = construct_interval_dgN_integral(deg)
+    elem = tensor_product(A, A).flatten()
+    assert len(elem.generate()) == (deg + 1)**2
+    return elem
+
+
+def construct_hex_dgN(deg):
+    A = construct_interval_dgN_integral(deg)
+    elem = symmetric_tensor_product(A, A, A).flatten()
+    assert len(elem.generate()) == (deg + 1)**3
+    return elem
+
+
+def construct_quad_rtN(deg):
+    # The DG factor's HDiv action lifts each product into a normal component.
+    # The element is constructed first through enrichment, then flattened,
+    # so the full symmetry can be identified.
+    cgN = construct_interval_cgN(deg)
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HDiv)
+    elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
+    assert len(elem.generate()) == 2 * deg * (deg + 1)
+    return elem
+
+
+def construct_quad_ndN(deg):
+    # The HCurl action lifts to a tangential component;
+    # Enriched, then flattened, as for rtN
+    cgN = construct_interval_cgN(deg)
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
+    elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
+    assert len(elem.generate()) == 2 * deg * (deg + 1)
+    return elem
+
+
+def construct_hex_rtN(deg):
+    # Each component is a product of three intervals, one CG and two DG
+    # The two DG factors carry HDiv actions: their lifted 1-forms wedge to a
+    # 2-form, identified with the normal along the CG axis.
+    # Enriched first, then flattened: see construct_quad_rtN.
+    cgN = construct_interval_cgN(deg)
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HDiv)
+    elem = (tensor_product(cgN, dgNm1, dgNm1)
+            + tensor_product(dgNm1, cgN, dgNm1)
+            + tensor_product(dgNm1, dgNm1, cgN)).flatten()
+    assert len(elem.generate()) == 3 * deg**2 * (deg + 1)
+    return elem
+
+
+def construct_hex_ndN(deg):
+    # Each component is a product of three intervals, DG with the HCurl action
+    # and CG : see construct_hex_rtN.
+    cgN = construct_interval_cgN(deg)
+    dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
+    elem = (tensor_product(dgNm1, cgN, cgN)
+            + tensor_product(cgN, dgNm1, cgN)
+            + tensor_product(cgN, cgN, dgNm1)).flatten()
+    assert len(elem.generate()) == 3 * (deg + 1)**2 * deg
+    return elem
+
+
 # column: dimension: form number
 constructors = {
     0: {
+        1: {
+            0: construct_interval_cgN,
+            1: construct_interval_dgN_integral,
+        },
         2: {
             0: construct_tri_cgN,
             1: construct_tri_ndN,
@@ -659,6 +782,10 @@ constructors = {
         },
     },
     1: {
+        1: {
+            0: construct_interval_cgN,
+            1: construct_interval_dgN_integral,
+        },
         2: {
             0: construct_tri_cgN,
             1: construct_tri_ndN_2,
@@ -670,6 +797,24 @@ constructors = {
             1: construct_tet_ndN_2,
             2: construct_tet_bdmN,
             3: construct_dgN(3),
+        },
+    },
+    2: {
+        1: {
+            0: construct_interval_cgN,
+            1: construct_interval_dgN_integral,
+        },
+        2: {
+            0: construct_quad_cgN,
+            1: construct_quad_ndN,
+            2: construct_quad_rtN,
+            3: construct_quad_dgN,
+        },
+        3: {
+            0: construct_hex_cgN,
+            1: construct_hex_ndN,
+            2: construct_hex_rtN,
+            3: construct_hex_dgN,
         },
     },
 }
