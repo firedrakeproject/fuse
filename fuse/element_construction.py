@@ -471,9 +471,7 @@ def construct_interval_cgN(deg, cell=None):
 def construct_interval_dgN_integral(deg, cell=None, action=None):
     """DG on an interval with integral moments.
 
-    ``action`` is the kernel action of the moments: none (a scalar), or a
-    1-form action, ``HCurl`` or ``HDiv``, which a tensor product lifts into an
-    H(curl) (tangential) or H(div) (normal) component.
+    ``action`` is the kernel action of the moments
     """
     if cell is None:
         cell = line()
@@ -717,35 +715,28 @@ def construct_hex_dgN(deg):
 
 
 def construct_quad_rtN(deg):
+    # The DG factor's HDiv action lifts each product into a normal component.
+    # The element is constructed first through enrichment, then flattened,
+    # so the full symmetry can be identified.
     cgN = construct_interval_cgN(deg)
     dgNm1 = construct_interval_dgN_integral(deg - 1, action=HDiv)
-    # The DG factor's HDiv action lifts each product into a normal
-    # component. Enriched first, then flattened: the sum is the smallest
-    # object whose DOF set is closed under the axis swap, so flattening a
-    # component on its own would bury a non-symmetric flat element inside
-    # the sum.
     elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
     assert len(elem.generate()) == 2 * deg * (deg + 1)
     return elem
 
 
 def construct_quad_ndN(deg):
+    # The HCurl action lifts to a tangential component;
+    # Enriched, then flattened, as for rtN
     cgN = construct_interval_cgN(deg)
     dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
-    # See construct_quad_rtN: the HCurl action lifts to a tangential
-    # component; enriched first, then flattened.
     elem = (tensor_product(cgN, dgNm1) + tensor_product(dgNm1, cgN)).flatten()
     assert len(elem.generate()) == 2 * deg * (deg + 1)
     return elem
 
 
 def construct_hex_rtN(deg):
-    # Each component is a product of three intervals, CG along its normal and
-    # DG along the face, so the element factors like the hexahedron itself
-    # (interval x interval x interval), as hex CG/DG do. Building it as
-    # (quadrilateral x interval) singles out z, which an unstructured mesh
-    # does not, and gives the top/bottom faces a different factor structure
-    # from the sides.
+    # Each component is a product of three intervals, one CG and two DG
     # The two DG factors carry HDiv actions: their lifted 1-forms wedge to a
     # 2-form, identified with the normal along the CG axis.
     # Enriched first, then flattened: see construct_quad_rtN.
@@ -759,8 +750,8 @@ def construct_hex_rtN(deg):
 
 
 def construct_hex_ndN(deg):
-    # Each component is a product of three intervals, DG along its tangent
-    # and CG across it: see construct_hex_rtN.
+    # Each component is a product of three intervals, DG with the HCurl action
+    # and CG : see construct_hex_rtN.
     cgN = construct_interval_cgN(deg)
     dgNm1 = construct_interval_dgN_integral(deg - 1, action=HCurl)
     elem = (tensor_product(dgNm1, cgN, cgN)

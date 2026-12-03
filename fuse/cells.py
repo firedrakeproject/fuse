@@ -1562,6 +1562,17 @@ class CellComplexToUFL(Cell):
     def __repr__(self):
         return "FUSE_" + super(CellComplexToUFL, self).__repr__() + repr(self.cell_complex)
 
+    def _ufl_hash_data_(self):
+        # UFL hashes and compares cells by this, not by repr. ufl.Cell gives
+        # just the cell name, so a FUSE interval only differs from FIAT's
+        # through the type check in __eq__, which TensorProductCell skips:
+        # it compares its factors' hash data. Without the "FUSE" tag a FUSE
+        # interval x interval equals FIAT's, and FInAT's cached as_fiat_cell
+        # hands one's reference cell ([-1, 1]^2 vs [0, 1]^2) to the other.
+        # The cell complex is left out so that a FUSE element still matches
+        # a FUSE mesh cell built separately.
+        return ("FUSE", self._cellname)
+
     def reconstruct(self, **kwargs):
         """Reconstruct this cell, overwriting properties by those in kwargs."""
         cell = self.cell_complex

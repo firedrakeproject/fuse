@@ -116,18 +116,7 @@ class ElementTriple():
         The inverse matrices are also provided, as ``reversed_matrices``.
         Firedrake maps coefficients into the reference basis with ``M``; the
         inverse maps DOF values back, so that reading and writing a Function
-        round-trips (interpolation relies on this).
-
-        Assembled dual objects transform differently: a residual maps back
-        with ``M.T`` and a bilinear form assembles as ``M.T A M``. The inverse
-        and the transpose coincide only for signed permutations. For moment
-        DOFs with non-orthogonal blocks (e.g. degree 2 N1curl on tets),
-        Firedrake currently applies the inverse to residuals and matrix rows
-        too, giving ``M^-1 A M`` and ``M^-1 b``: linear solves are unaffected
-        (the system is left-multiplied by an invertible matrix), but the
-        assembled matrix is not symmetric. The fix belongs in Firedrake's
-        packing, which knows whether a tensor is primal or dual; replacing
-        the inverse by the transpose here breaks interpolation.
+        round-trips.
         """
         dofs = self.generate()
         n = len(dofs)
