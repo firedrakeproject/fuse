@@ -44,6 +44,7 @@ orientation keys seen by its neighbours.
 from __future__ import annotations
 
 import functools
+import importlib.util
 import itertools
 import os
 from pathlib import Path
@@ -60,14 +61,20 @@ from firedrake import (
     assemble,
     FacetNormal,
     Function,
+    SpatialCoordinate,
+    as_vector,
     avg,
+    cos,
     cross,
     curl,
     div,
     dS,
     dot,
     dx,
+    exp,
     inner,
+    sin,
+    solve,
 )
 from firedrake.mesh import Mesh, plex_from_cell_list
 
@@ -624,3 +631,155 @@ def test_ring_random_multi_cell(kind, deg, k):
 def test_hex_ring_deg3_axis_swap(k):
     perms = _one_cell_perms("hex", 0, 4)
     _check_invariance("hex", k, 3, perms, "cell=0 rotation=04")
+
+
+# ============================================================================
+# CONVERGENCE ON REFINED RINGS
+# ============================================================================
+#
+# The spectrum, kernel and jump tests above show that assembly is
+# *consistent* under relabelling and that the spaces are conforming. They
+# cannot catch an element that is wrong the same way for every labelling.
+# This section checks accuracy: approximation errors must converge at the
+# optimal rate on a family of meshes, every one of which
+#   * admits no consistent edge orientation (checked with the generator's
+#     parity solver), and
+#   * has every hex face orientation key 0-7 on some interior face.
+#
+# Mesh family
+# -----------
+# Each of the 7 coarse ring hexes is split into n^3 sub-hexes through its own
+# trilinear map, with n odd (even n gives an orientable mesh; see LEVELS).
+# The domain is the same polyhedral ring at every level, so there is no
+# geometric error. Because each coarse map is smooth, the sub-cells
+# become parallelepipeds as n grows (deviation O(h^2)), so the Arnold-Boffi-Falk
+# loss of H(div) convergence on general hexes does not arise and full rates are
+# expected. Each sub-cell's vertex labelling then gets a random proper rotation
+# so that the orientation keys are spread over the whole mesh, not just the
+# coarse faces.
+#
+# Problem
+# -------
+# The graph-norm (Riesz) projection of a smooth field u onto V = NCE (k=1) or
+# NCF (k=2): find u_h in V with
+#
+#     (u_h, v) + (d u_h, d v) = (u, v) + (d u, d v)   for all v in V,
+#
+# with d = curl or div. This is the best approximation in the H(d) norm, so
+# ||u - u_h||_{H(d)} = O(h^deg) exactly when V has the right approximation
+# properties on this mesh. A wrong orientation transform on any shared entity
+# breaks the global space and destroys convergence. No boundary conditions are
+# needed (natural).
+
+RING_MSH = Path(__file__).with_name("nonorientable_hex_ring.msh")
+GENERATOR = Path(__file__).resolve().parents[1] / "generate_nonorientable_hex_ring.py"
+
+# Gmsh hex corner order as reference-lattice offsets.
+_GMSH_CORNERS = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+                 (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
+
+
+def _generator():
+    spec = importlib.util.spec_from_file_location("ring_generator", GENERATOR)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _refined_ring_cells(n):
+    """Coordinates and Gmsh-ordered cells of the ring with each coarse hex
+    split into n^3 sub-hexes by its trilinear map.
+
+    A refined vertex is identified by its trilinear weights on the coarse
+    vertices (integers out of n^3), so vertices on shared coarse faces and
+    edges are merged exactly, including across the twisted seam.
+    """
+    coarse_coords, coarse_cells = _read_gmsh_nodes_and_cells(RING_MSH, 5)
+    index, coords, cells = {}, [], []
+
+    def vertex(cell, i, j, k):
+        weights = {}
+        for q, (a, b, c) in enumerate(_GMSH_CORNERS):
+            w = ((i if a else n - i) * (j if b else n - j) * (k if c else n - k))
+            if w:
+                weights[cell[q]] = weights.get(cell[q], 0) + w
+        key = tuple(sorted(weights.items()))
+        if key not in index:
+            index[key] = len(coords)
+            coords.append(sum(w * coarse_coords[v] for v, w in key) / n**3)
+        return index[key]
+
+    for cell in coarse_cells:
+        for i, j, k in np.ndindex(n, n, n):
+            cells.append([vertex(cell, i + a, j + b, k + c)
+                          for a, b, c in _GMSH_CORNERS])
+    return np.array(coords), np.array(cells, dtype=np.int32)
+
+
+def _refined_ring_mesh(n, seed=0):
+    coords, cells = _refined_ring_cells(n)
+    rng = np.random.default_rng(seed)
+    rots = [HEX_ROTATIONS[r] for r in rng.integers(len(HEX_ROTATIONS), size=len(cells))]
+    cells = np.array([cell[list(p)] for cell, p in zip(cells, rots)])
+    return _make_mesh(coords, cells[:, GMSH_TO_PETSC_HEX], CellBackend.FUSE)
+
+
+def _exact(mesh):
+    """A smooth field with nonzero curl and divergence on the ring
+    (|x|, |y| < 3.6, |z| < 0.6)."""
+    x, y, z = SpatialCoordinate(mesh)
+    return as_vector((sin(0.7 * y) + 0.3 * x * z,
+                      cos(0.8 * z) * 0.5 * x,
+                      exp(0.2 * x) * sin(0.6 * y)))
+
+
+def _projection_errors(n, k, deg):
+    """L2 and d-seminorm errors of the H(d) graph-norm projection."""
+    mesh = _refined_ring_mesh(n)
+    V = _hex_space(mesh, k, deg)
+    d = curl if k == 1 else div
+    u_exact = _exact(mesh)
+
+    u, v = TrialFunction(V), TestFunction(V)
+    a = inner(u, v) * dx + inner(d(u), d(v)) * dx
+    L = inner(u_exact, v) * dx + inner(d(u_exact), d(v)) * dx
+    u_h = Function(V)
+    solve(a == L, u_h, solver_parameters={"ksp_type": "preonly", "pc_type": "lu"})
+
+    qdeg = {"quadrature_degree": 2 * deg + 6}
+    e_l2 = np.sqrt(assemble(inner(u_h - u_exact, u_h - u_exact) * dx(metadata=qdeg)))
+    e_d = np.sqrt(assemble(inner(d(u_h - u_exact), d(u_h - u_exact)) * dx(metadata=qdeg)))
+    return e_l2, e_d
+
+
+# Refinement levels: 7, 189 and 875 hexes. Only odd n keep the ring
+# non-orientable: the parity obstruction needs an odd number (7n) of cells
+# around the loop, and n = 2, 4 give orientable meshes.
+LEVELS = (1, 3, 5)
+
+
+@pytest.mark.parametrize("n", LEVELS)
+def test_refined_ring_is_nonorientable(n):
+    """Refinement keeps the ring non-orientable in the edge-direction sense
+    (pure Python, no Firedrake)."""
+    _, cells = _refined_ring_cells(n)
+    satisfiable, _ = _generator().orientation_is_satisfiable([tuple(c) for c in cells])
+    assert not satisfiable
+
+
+@pytest.mark.parametrize("n", LEVELS[1:])
+def test_refined_ring_covers_face_keys(n):
+    """Every hex face orientation key occurs on an interior face."""
+    assert _interior_face_keys(_refined_ring_mesh(n)) == set(range(8))
+
+
+@pytest.mark.parametrize("k", [1, 2])
+@pytest.mark.parametrize("deg", [1, pytest.param(2, marks=pytest.mark.slow)])
+def test_refined_ring_graph_norm_convergence(k, deg):
+    errors = np.array([_projection_errors(n, k, deg) for n in LEVELS])
+    h = 1.0 / np.array(LEVELS)
+    rates = np.log(errors[:-1] / errors[1:]) / np.log(h[:-1] / h[1:])[:, None]
+    print(f"k={k} deg={deg}\nerrors (L2, d):\n{errors}\nrates:\n{rates}")
+    # The finest pair of levels must show the optimal H(d) rate in both the
+    # L2 part and the d part of the error.
+    assert (rates[-1] > deg - 0.2).all()
