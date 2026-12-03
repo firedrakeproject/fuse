@@ -240,23 +240,15 @@ def test_3d_rt_construction(deg):
 
 def serendipity_exponents(deg):
     """Monomial exponents for the scalar 2D serendipity space."""
-    return [
-        (i, j)
-        for i in range(deg + 2)
-        for j in range(deg + 2)
-        if (i if i >= 2 else 0)
-         + (j if j >= 2 else 0) <= deg
-    ]
+    return [(i, j) for i in range(deg + 2) for j in range(deg + 2)
+            if (i if i >= 2 else 0) + (j if j >= 2 else 0) <= deg]
 
 
 def monomial_tabulation(deg, points):
     """Evaluate the expected serendipity monomials."""
     x, y = points.T
 
-    return np.array([
-        x**i * y**j
-        for i, j in serendipity_exponents(deg)
-    ])
+    return np.array([x**i * y**j for i, j in serendipity_exponents(deg)])
 
 
 def same_span(A, B, rtol=1e-9):
@@ -277,23 +269,18 @@ def same_span(A, B, rtol=1e-9):
         return False
 
     # Orthogonal projector comparison
-    return np.allclose(
-        QA.T @ QA,
-        QB.T @ QB,
-        rtol=rtol,
-        atol=rtol,
-    )
+    return np.allclose(QA.T @ QA, QB.T @ QB, rtol=rtol, atol=rtol)
+
 
 @pytest.mark.parametrize("deg", [1, 2, 3, 4])
 def test_serendipity_space(deg):
     cell = polygon(4)
     ref_el = cell.to_fiat()
-    sd = ref_el.get_spatial_dimension()
     x = sp.Symbol("x")
     y = sp.Symbol("y")
 
     S = PolynomialSpace(deg) + PolynomialSpace(0)*(x**deg*y) + PolynomialSpace(0)*(x*y**deg)
-    on_space = S.to_ON_polynomial_set(cell)
+    on_space = S.to_ON_polynomial_set(ref_el)
 
     # Use more evaluation points than basis functions.
     rng = np.random.default_rng(12345)
@@ -311,4 +298,3 @@ def test_serendipity_space(deg):
     assert np.linalg.matrix_rank(F) == expected_dim
     assert np.linalg.matrix_rank(S) == expected_dim
     assert same_span(F, S)
-
