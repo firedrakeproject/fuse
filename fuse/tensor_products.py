@@ -550,7 +550,7 @@ def _factor_form(factor):
         if len(forms) != 1:
             raise NotImplementedError(f"Tensor product factor {factor!r} mixes kernel actions {forms}")
         return forms.pop()
-    actions ={dof.lifted_action() for dof in factor.generate()}
+    actions = {dof.lifted_action() for dof in factor.generate()}
     if len(actions) != 1:
         raise NotImplementedError(f"Tensor product factor {factor!r} mixes kernel actions {actions}")
     action, = actions
