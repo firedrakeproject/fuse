@@ -822,29 +822,22 @@
 <h1>PolynomialSpace<a class="headerlink" href="#polynomialspace" title="Link to this heading">¶</a></h1>
 <dl class="py class">
 <dt class="sig sig-object py" id="fuse.spaces.polynomial_spaces.PolynomialSpace">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fuse.spaces.polynomial_spaces.</span></span><span class="sig-name descname"><span class="pre">PolynomialSpace</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">maxdegree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">contains</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mindegree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fuse.spaces.polynomial_spaces.PolynomialSpace" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fuse.spaces.polynomial_spaces.</span></span><span class="sig-name descname"><span class="pre">PolynomialSpace</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">maxdegree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mindegree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">-1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fuse.spaces.polynomial_spaces.PolynomialSpace" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
-<p>contains: the degree of the maximum degree Lagrange space that is spanned by this element. If this
-element’s polynomial space does not include the constant function, this function should
-return -1.</p>
-<p>maxdegree: the degree of the minimum degree Lagrange space that spans this element.If this
-element contains basis functions that are not in any Lagrange space, this property should
-be None.</p>
-<p>mindegree: the degree of the polynomial in the space with the lowest degree.</p>
-<p>shape: the value shape of the space, as a tuple. The empty tuple is scalar valued. This is
-the shape of the value, not of the cell, so it is independent of the spatial dimension.</p>
-<p>Note that on a simplex cells, the polynomial space of Lagrange space is a complete polynomial
-space, but on other cells this is not true. For example, on quadrilateral cells, the degree 1
-Lagrange space includes the degree 2 polynomial xy.</p>
+<p>maxdegree: the highest polynomial degree present in the space.</p>
+<p>mindegree: the exclusive lower degree bound; the space keeps degrees in
+(mindegree, maxdegree]. A complete space (constants included) has mindegree = -1.</p>
+<p>shape: the value shape of the space, as a tuple or integer.
+The default empty tuple results in a scalar valued space.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="fuse.spaces.polynomial_spaces.PolynomialSpace.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">maxdegree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">contains</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mindegree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fuse.spaces.polynomial_spaces.PolynomialSpace.__init__" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">maxdegree</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mindegree</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">-1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shape</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fuse.spaces.polynomial_spaces.PolynomialSpace.__init__" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <p class="rubric">Methods</p>
 <table class="autosummary longtable docutils align-default">
 <tbody>
-<tr class="row-odd"><td><p><a class="reference internal" href="#fuse.spaces.polynomial_spaces.PolynomialSpace.__init__" title="fuse.spaces.polynomial_spaces.PolynomialSpace.__init__"><code class="xref py py-obj docutils literal notranslate"><span class="pre">__init__</span></code></a>(maxdegree[, contains, mindegree, shape])</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#fuse.spaces.polynomial_spaces.PolynomialSpace.__init__" title="fuse.spaces.polynomial_spaces.PolynomialSpace.__init__"><code class="xref py py-obj docutils literal notranslate"><span class="pre">__init__</span></code></a>(maxdegree[, mindegree, shape])</p></td>
 <td><p></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">complete</span></code>()</p></td>
