@@ -371,14 +371,14 @@ class PolynomialKernel(BaseKernel):
         return Qpts, np.array(wts).astype(np.float64), comps
 
     def _to_dict(self):
-        o_dict = {"fn": self.fn, "action": self._action, "orientation": self.orientation}
+        o_dict = {"fn": self.fn, "syms": self.syms, "action": self._action, "orientation": self.orientation}
         return o_dict
 
     def dict_id(self):
         return "PolynomialKernel"
 
     def _from_dict(obj_dict):
-        return PolynomialKernel(obj_dict["fn"], action=obj_dict["action"])._oriented(obj_dict["orientation"])
+        return PolynomialKernel(obj_dict["fn"], symbols=obj_dict["syms"], action=obj_dict["action"])._oriented(obj_dict["orientation"])
 
 
 class ComponentKernel(BaseKernel):

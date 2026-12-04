@@ -137,3 +137,14 @@ class EnrichedElement(TensorProductTriple):
 
     def unflatten(self):
         return EnrichedElement(self.A.unflatten(), self.B.unflatten(), flat=False, symmetric=self.requested_symmetric, matrices=self.apply_matrices)
+
+    def _to_dict(self):
+        return {"A": self.A, "B": self.B, "flat": self.flat,
+                "symmetric": self.requested_symmetric, "matrices": self.apply_matrices}
+
+    def dict_id(self):
+        return "EnrichedElement"
+
+    def _from_dict(o_dict):
+        return EnrichedElement(o_dict["A"], o_dict["B"], flat=o_dict["flat"],
+                               symmetric=o_dict["symmetric"], matrices=o_dict["matrices"])
