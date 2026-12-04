@@ -87,13 +87,16 @@ class PolynomialSpace(object):
         shape = self.shape
 
         base_ON = ONPolynomialSet(ref_el, self.maxdegree, shape, scale="orthonormal")
-        dimPmin = expansions.polynomial_dimension(ref_el, self.mindegree)
-        if dimPmin == 0:
+        if self.mindegree < 0:
             return base_ON
+        dimPmin = expansions.polynomial_dimension(ref_el, self.mindegree)
         dimPmax = expansions.polynomial_dimension(ref_el, self.maxdegree)
         if shape:
             num_components = int(np.prod(shape))
-            indices = list(chain(*(range(i * dimPmin, i * dimPmax) for i in range(num_components))))
+            # ONPolynomialSet orders its members component by component, so component i
+            # occupies members i * dimPmax to (i + 1) * dimPmax.
+            indices = list(chain(*(range(i * dimPmax + dimPmin, (i + 1) * dimPmax)
+                                   for i in range(num_components))))
         else:
             indices = list(range(dimPmin, dimPmax))
         restricted_ON = base_ON.take(indices)
@@ -163,7 +166,7 @@ class PolynomialSpace(object):
         return "PolynomialSpace"
 
     def _from_dict(obj_dict):
-        return PolynomialSpace(obj_dict["max"], obj_dict["contains"], obj_dict["min"], obj_dict["shape"])
+        return PolynomialSpace(obj_dict["max"], obj_dict["min"], obj_dict["shape"])
 
 
 class ConstructedPolynomialSpace(PolynomialSpace):
