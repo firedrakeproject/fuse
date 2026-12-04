@@ -6,6 +6,8 @@ from fuse.spaces.polynomial_spaces import ConstructedPolynomialSpace
 from fuse.spaces.interpolation_spaces import InterpolationSpace
 from fuse.traces import Trace
 from fuse.triples import ImmersedDOFs
+from fuse.tensor_products import TensorProductTriple
+from fuse.enriched import EnrichedElement
 import sympy as sp
 
 
@@ -34,6 +36,8 @@ class ElementSerialiser():
                           "Edge": Edge,
                           "Triple": ElementTriple,
                           "VectorTriple": VectorTriple,
+                          "TensorProductTriple": TensorProductTriple,
+                          "EnrichedElement": EnrichedElement,
                           "Group": GroupRepresentation,
                           "GroupMember": GroupMemberRep,
                           "PermutationSet": PermutationSetRepresentation,

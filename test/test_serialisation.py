@@ -3,6 +3,8 @@ from firedrake import *
 from finat.ufl import CellBackend
 from fuse.serialisation import ElementSerialiser
 from fuse.actions import HDivAction
+from fuse.tensor_products import TensorProductTriple
+from fuse.enriched import EnrichedElement
 from test_convert_to_fiat import create_cg1
 from test_orientations import interpolate_vs_project, get_expression
 import pytest
@@ -82,7 +84,9 @@ def round_trip(obj):
 
 round_trip_params = ([(col, dim, 3, 0) for dim in (2, 3) for col in (0, 1)]
                      + [(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
-                     + [(col, 3, k, deg) for deg in range(1, 3) for k in range(4) for col in (0, 1)])
+                     + [(col, 3, k, deg) for deg in range(1, 3) for k in range(4) for col in (0, 1)]
+                     # the serendipity column on the quadrilateral
+                     + [(3, 2, k, deg) for deg in range(1, 5) for k in range(4)])
 
 
 @pytest.mark.parametrize("col,dim,k,deg", round_trip_params)
@@ -98,6 +102,46 @@ def test_round_trip_keeps_element(col, dim, k, deg):
     decoded.to_fiat()
     for d in elem.matrices:
         for e in elem.matrices[d]:
+            for v in elem.matrices[d][e]:
+                assert np.allclose(elem.matrices[d][e][v], decoded.matrices[d][e][v]), (d, e, v)
+
+
+def leaf_factors(elem):
+    "The element triples a tensor product or enriched element is built from."
+    if isinstance(elem, EnrichedElement):
+        return [f for sub in elem.sub_elements for f in leaf_factors(sub)]
+    if isinstance(elem, TensorProductTriple):
+        return [f for factor in elem.factors for f in leaf_factors(factor)]
+    return [elem]
+
+
+tensor_round_trip_params = ([(2, k, deg) for deg in range(1, 4) for k in range(4)]
+                            + [(3, k, deg) for deg in range(1, 3) for k in range(4)])
+
+
+@pytest.mark.parametrize("dim,k,deg", tensor_round_trip_params)
+def test_round_trip_keeps_tensor_product_element(dim, k, deg):
+    """The decoded Q^- element (column 2) has the same structure, DOFs and
+    orientation matrices as the original. These elements have no standalone
+    FIAT element, so their DOFs are compared by entity rather than by
+    functional."""
+    elem = periodic_table(2, dim, k, deg)
+    decoded = round_trip(elem)
+    assert type(decoded) is type(elem)
+    assert repr(decoded) == repr(elem)
+    assert decoded.flat == elem.flat and decoded.symmetric == elem.symmetric
+    # a factor shared between axes stays a single object: axis permutations
+    # are resolved by matching DOFs, which compare by identity
+    original, new = leaf_factors(elem), leaf_factors(decoded)
+    assert [original.index(f) for f in original] == [new.index(f) for f in new]
+
+    assert len(decoded.generate()) == len(elem.generate())
+    assert dict(decoded.entity_ids) == dict(elem.entity_ids)
+    assert decoded.matrices.keys() == elem.matrices.keys()
+    for d in elem.matrices:
+        assert decoded.matrices[d].keys() == elem.matrices[d].keys()
+        for e in elem.matrices[d]:
+            assert decoded.matrices[d][e].keys() == elem.matrices[d][e].keys()
             for v in elem.matrices[d][e]:
                 assert np.allclose(elem.matrices[d][e][v], decoded.matrices[d][e][v]), (d, e, v)
 
@@ -146,6 +190,21 @@ bdm_params = [(1, 2, deg, deg + 0.75) for deg in list(range(1, 3))]
 @pytest.mark.parametrize("col,k,deg,conv_rate", cg_params + nd_params + rt_params + dg_params + nd2_params + bdm_params)
 def test_post_serialisation_convergence(col, k, deg, conv_rate):
     "Tests that appropriate convergence is still achieved after serialisation."
+    check_post_serialisation_convergence(col, k, deg, conv_rate)
+
+
+# the quadrilateral columns: Q^- (2) and serendipity (3)
+quad_conv_params = ([(2, 0, 2, 2.75), (2, 1, 2, 1.8), (2, 2, 2, 1.8), (2, 3, 1, 1.75)]
+                    + [(3, 0, 2, 2.75), (3, 1, 2, 2.75), (3, 2, 2, 2.75), (3, 3, 1, 1.75)])
+
+
+@pytest.mark.parametrize("col,k,deg,conv_rate", quad_conv_params)
+def test_post_serialisation_convergence_quad(col, k, deg, conv_rate):
+    "Tests that appropriate convergence is still achieved after serialisation on quadrilaterals."
+    check_post_serialisation_convergence(col, k, deg, conv_rate, quadrilateral=True)
+
+
+def check_post_serialisation_convergence(col, k, deg, conv_rate, quadrilateral=False):
     elem = periodic_table(col, 2, k, deg)
     converter = ElementSerialiser()
     encoded = converter.encode(elem)
@@ -153,7 +212,7 @@ def test_post_serialisation_convergence(col, k, deg, conv_rate):
     scale_range = range(3, 6)
     diff_inte = [0 for i in scale_range]
     for n in scale_range:
-        mesh = UnitSquareMesh(2**n, 2**n, cell_backend=CellBackend.FUSE)
+        mesh = UnitSquareMesh(2**n, 2**n, quadrilateral=quadrilateral, cell_backend=CellBackend.FUSE)
 
         V = FunctionSpace(mesh, elem_decoded.to_ufl())
         x, y = SpatialCoordinate(mesh)
