@@ -75,27 +75,36 @@ def test_component_kernel_wraps_point_kernel():
         assert [c for _, c in wrapped_dict[pt]] == [(1,)]
 
 
-def test_component_kernel_bare_behaviour_preserved():
-    bare = ComponentKernel((1,))
-    assert bare.permute(None) is bare
-    assert bare.degree(3) == 3
-    assert repr(bare) == "[(1,)]"
+def test_component_kernel_places_a_lifted_vector_dof():
+    """A vector valued DOF is lifted onto the cell in its own frame, then
+    placed in its block of the value."""
+    rt = construct_tri_rtN(1)
+    for dof in rt.generate():
+        wrapped = dof.with_kernel(ComponentKernel((1,), dof.kernel, shape=(2,)))
+        base_dict = dof.to_quadrature(2, (2,))
+        wrapped_dict = wrapped.to_quadrature(2, (4,))
+
+        assert list(base_dict.keys()) == list(wrapped_dict.keys())
+        for pt in base_dict:
+            assert np.allclose([w for w, _ in base_dict[pt]], [w for w, _ in wrapped_dict[pt]])
+            assert [c for _, c in wrapped_dict[pt]] == [(c[0] + 1,) for _, c in base_dict[pt]]
 
 
-def test_component_kernel_rejects_unsupported_bases():
-    """to_quadrature dispatches on kernel type and cannot see through the wrapper."""
-    x = sp.Symbol("x")
-    for bad in [BarycentricPolynomialKernel(x, symbols=[x]),
-                VectorKernel(1),
-                ComponentKernel((0,), PointKernel((0.5,)))]:
-        with pytest.raises(NotImplementedError):
-            ComponentKernel((0,), bad)
+def test_component_kernel_projects_the_function():
+    cell = polygon(3)
+    scalar = DOF(DeltaPairing(), ComponentKernel((1,), PointKernel((0.25, 0.5))),
+                 entity=cell, cell=cell)
+    assert np.isclose(scalar.eval(lambda x, y: (x, y)), 0.5)
+
+    block = DOF(DeltaPairing(), ComponentKernel((1,), PointKernel((0.25, 0.5)), shape=(2,)),
+                entity=cell, cell=cell)
+    assert np.allclose(block.eval(lambda x, y: (1.0, x, y)), (0.25, 0.5))
 
 
 def test_component_kernel_comp_is_tuple():
     """A list component would silently trigger fancy indexing in FIAT's to_riesz."""
-    assert isinstance(ComponentKernel([0]).comp, tuple)
-    assert isinstance(ComponentKernel._from_dict({"comp": [1], "base_kernel": None}).comp, tuple)
+    assert isinstance(ComponentKernel([0], PointKernel((0.5,))).comp, tuple)
+    assert isinstance(ComponentKernel._from_dict({"comp": [1], "base_kernel": PointKernel((0.5,))}).comp, tuple)
 
 
 @pytest.mark.parametrize("deg", [1, 3])
@@ -166,18 +175,94 @@ def test_component_dofs_quadrature_matches_scalar(deg):
             assert [c for _, c in vector[pt]] == [(comp,)]
 
 
-@pytest.mark.parametrize("builder,match", [
+@pytest.mark.parametrize("builder,pullback", [
     (lambda: construct_tri_rtN(1), "contravariant Piola"),
-    (lambda: construct_tri_ndN(1), "covariant Piola"),
+    (lambda: construct_tri_ndN(2), "covariant Piola"),
 ])
-def test_vector_triple_rejects_piola_mapped(builder, match):
-    with pytest.raises(ValueError, match=match):
-        VectorTriple(builder())
+def test_vector_triple_stacks_piola_rows(builder, pullback):
+    """A Piola mapped base is stacked row by row: each row is a copy of the base."""
+    base = builder()
+    vec = VectorTriple(base)
+    assert vec.get_value_shape() == (2, 2)
+    assert vec.pullback() == pullback
+    assert vec.num_dofs() == 2 * base.num_dofs()
+    assert vec.to_fiat().space_dimension() == 2 * base.num_dofs()
+    assert vec.to_ufl().reference_value_shape == (2, 2)
+    for dim, ents in vec.matrices.items():
+        for e, by_g in ents.items():
+            for g, mat in by_g.items():
+                assert np.allclose(mat, np.kron(base.matrices[dim][e][g], np.eye(2)))
 
 
-def test_vector_triple_rejects_vector_valued():
-    with pytest.raises(ValueError, match="already vector valued"):
-        VectorTriple(VectorTriple(construct_tri_cgN(1)))
+def test_vector_triple_piola_rows_quadrature():
+    """Row r of a stacked DOF has the base weights, on components (r, j)."""
+    base = construct_tri_rtN(1)
+    vec = VectorTriple(base, dim=3)
+    assert vec.get_value_shape() == (3, 2)
+    parents = {d.id: d for d in base.generate()}
+    for dof in vec.generate():
+        parent_id, row = vec.comp_map[dof.id]
+        scalar = parents[parent_id].to_quadrature(2, (2,))
+        stacked = dof.to_quadrature(2, (3, 2))
+        assert list(scalar.keys()) == list(stacked.keys())
+        for pt in scalar:
+            assert np.allclose([w for w, _ in scalar[pt]], [w for w, _ in stacked[pt]])
+            assert [c for _, c in stacked[pt]] == [(row,) + c for _, c in scalar[pt]]
+
+
+def test_vector_triple_piola_copies_of_rank_two():
+    """The Piola map acts on the last index, so the copies may have any shape."""
+    base = construct_tri_rtN(1)
+    vec = VectorTriple(base, dim=(2, 2))
+    assert vec.get_value_shape() == (2, 2, 2)
+    assert vec.to_fiat().space_dimension() == 4 * base.num_dofs()
+    assert vec.to_ufl().reference_value_shape == (2, 2, 2)
+
+
+def test_component_kernel_leading_index_block():
+    cell = polygon(3)
+    block = DOF(DeltaPairing(), ComponentKernel((1,), PointKernel((0.25, 0.5)), shape=(2,), flat=False),
+                entity=cell, cell=cell)
+    assert np.allclose(block.eval(lambda x, y: np.array([[1.0, 2.0], [x, y]])), (0.25, 0.5))
+    assert block.kernel.embed((1,)) == (1, 1)
+
+
+def test_vector_triple_of_vector_lagrange():
+    """Vectorising vector Lagrange gives matrix Lagrange: the same space as
+    vectorising the scalar element to a rank two shape, numbered differently."""
+    base = construct_tri_cgN(1)
+    nested = VectorTriple(VectorTriple(base))
+    direct = VectorTriple(construct_tri_cgN(1), dim=(2, 2))
+    assert nested.get_value_shape() == direct.get_value_shape() == (2, 2)
+    assert nested.pullback() == "identity"
+    assert nested.num_dofs() == direct.num_dofs() == 12
+
+    nested.to_ufl()
+    for dim, ents in nested.matrices.items():
+        for e, by_g in ents.items():
+            for g, mat in by_g.items():
+                assert np.allclose(mat, np.kron(base.matrices[dim][e][g], np.eye(4)))
+
+    nested_fiat, direct_fiat = nested.to_fiat(), direct.to_fiat()
+    pts = create_quadrature(nested_fiat.ref_el, 2).get_points()
+    a = nested_fiat.tabulate(0, pts)[(0, 0)].reshape(12, -1)
+    b = direct_fiat.tabulate(0, pts)[(0, 0)].reshape(12, -1)
+    assert np.linalg.matrix_rank(np.vstack([a, b])) == 12
+
+
+def test_vector_triple_of_l2_piola_scalar():
+    cell = polygon(3)
+    dg0 = ElementTriple(cell, (P0, L2), DOFGenerator([DOF(L2Pairing(), PolynomialKernel(1, action=L2))], S1))
+    assert dg0.pullback() == "L2 Piola"
+    vec = VectorTriple(dg0)
+    assert vec.get_value_shape() == (2,)
+    assert vec.pullback() == "L2 Piola"
+    assert vec.to_fiat().space_dimension() == 2
+
+
+def test_vector_triple_rejects_piola_on_a_matrix():
+    with pytest.raises(ValueError, match="acts on a vector index"):
+        VectorTriple(VectorTriple(construct_tri_rtN(1)))
 
 
 @pytest.mark.parametrize("builder,sd", [(construct_tri_cgN, 2), (construct_tet_cgN, 3)])
@@ -354,17 +439,52 @@ def test_vector_triple_registered_in_serialiser():
 
 def test_component_kernel_round_trip():
     converter = ElementSerialiser()
-    bare = converter.decode(converter.encode(ComponentKernel((1,))))
-    assert bare.comp == (1,)
-    assert isinstance(bare.comp, tuple)
-    assert bare.base_kernel is None
-
-    converter = ElementSerialiser()
-    wrapped = converter.decode(converter.encode(ComponentKernel((1,), PointKernel((0.25, 0.5)))))
+    wrapped = converter.decode(converter.encode(ComponentKernel((1,), PointKernel((0.25, 0.5)), shape=(2,))))
     assert wrapped.comp == (1,)
     assert isinstance(wrapped.comp, tuple)
+    assert wrapped.shape == (2,)
     assert isinstance(wrapped.base_kernel, PointKernel)
     assert wrapped.base_kernel.pt == (0.25, 0.5)
+    assert wrapped.flat
+
+    row = converter.decode(converter.encode(ComponentKernel((1,), PointKernel((0.25, 0.5)), shape=(2,), flat=False)))
+    assert not row.flat
+    assert row.embed((0,)) == (1, 0)
+
+
+def test_vector_triple_of_enriched_scalar():
+    """P2 + cubic bubble vectorised spans (P2 + B)^2, not P3^2."""
+    cg2 = construct_tri_cgN(2)
+    x, y = sp.symbols("x y")
+    s3 = np.sqrt(3)
+    b = (y + s3/3)*(s3*x + y - 2*s3/3)*(-s3*x + y - 2*s3/3)
+    bubble = ElementTriple(cg2.cell, (P0.restrict(0, 0)*b, C0),
+                           DOFGenerator([DOF(DeltaPairing(), PointKernel((0, 0)))], S1))
+    p2b = cg2 + bubble
+    vec = VectorTriple(p2b)
+    assert vec.num_dofs() == 14
+    assert vec.to_fiat().space_dimension() == 14
+    assert vec.spaces[0].to_ON_polynomial_set(p2b.cell).get_num_members() == 14
+
+
+def test_vector_triple_of_enriched_round_trip():
+    x = sp.Symbol("x")
+    space = (P1 + P0*x**2).to_vector(2)
+    converter = ElementSerialiser()
+    decoded = converter.decode(converter.encode(space))
+    assert decoded.copies == (2,)
+    assert decoded.shape == space.shape
+
+
+def test_vector_triple_piola_rows_round_trip():
+    original = VectorTriple(construct_tri_rtN(1))
+    converter = ElementSerialiser()
+    decoded = converter.decode(converter.encode(original))
+    assert decoded.get_value_shape() == (2, 2)
+    assert decoded.pullback() == "contravariant Piola"
+    was, now = original.to_fiat(), decoded.to_fiat()
+    pts = create_quadrature(was.ref_el, 4).get_points()
+    assert np.allclose(was.tabulate(0, pts)[(0, 0)], now.tabulate(0, pts)[(0, 0)])
 
 
 @pytest.mark.parametrize("flat", [False, True])
