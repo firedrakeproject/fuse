@@ -329,9 +329,14 @@ class PolynomialKernel(BaseKernel):
 
     def __init__(self, fn, g=None, symbols=[], action=None):
         if hasattr(fn, "__iter__"):
-            if len(symbols) != 0 and any(not sp.sympify(fn[i]).as_poly() for i in range(len(fn))):
-                raise ValueError("Function components must be able to be interpreted as a sympy polynomial")
-            self.fn = [sp.sympify(fn[i]).as_poly() for i in range(len(fn))]
+            if len(symbols) != 0:
+                # in the given symbols, so that zero and constant components are polynomials too
+                try:
+                    self.fn = [sp.Poly(fn[i], *symbols) for i in range(len(fn))]
+                except sp.PolynomialError:
+                    raise ValueError("Function components must be able to be interpreted as a sympy polynomial")
+            else:
+                self.fn = [sp.sympify(fn[i]).as_poly() for i in range(len(fn))]
             self.shape = len(fn)
         else:
             self.fn = sp.sympify(fn)
