@@ -23,10 +23,22 @@ def riesz_matrices(nodes, poly_set):
 
 
 def normalise_shape(shape):
-    """Map declared value shape to a tuple of ints.
+    """Canonicalise a declared value shape to a tuple of positive ints.
+
+    Scalar is the empty tuple.
     """
+    if shape is True:
+        raise ValueError("shape=True is no longer supported: the value shape must be given explicitly.")
     if isinstance(shape, (int, np.integer)):
         shape = () if shape == 0 else (shape,)
+    else:
+        try:
+            shape = tuple(shape)
+        except TypeError:
+            raise ValueError(f"Value shape {shape!r} must be an integer or a sequence of integers.")
+    for extent in shape:
+        if not isinstance(extent, (int, np.integer)) or extent < 1:
+            raise ValueError(f"Value shape {shape} must contain positive integers only.")
     return tuple(int(extent) for extent in shape)
 
 
