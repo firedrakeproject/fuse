@@ -398,16 +398,22 @@ class ComponentKernel(BaseKernel):
 
     :param comp: where the projected components sit in the value of the
         function the DOF acts on. With a scalar ``shape`` this is the index of
-        the single component. Otherwise the value is flat and ``comp`` is the
-        one-entry offset of the block.
+        the single component. Otherwise, if ``flat``, the value is flat and
+        ``comp`` is the one-entry offset of the block; if not, ``comp`` is a
+        leading index and the block fills the trailing axes, ``value[comp]``.
     :param base_kernel: the kernel of the DOF before projection.
     :param shape: the value shape ``base_kernel`` acts on.
+    :param flat: how a shaped block is placed, see ``comp``. A mixed element
+        places its blocks flat; a vectorised vector valued element places one
+        row per leading index, so that a pullback acting on the last index
+        acts on each row.
     """
 
-    def __init__(self, comp, base_kernel, shape=()):
+    def __init__(self, comp, base_kernel, shape=(), flat=True):
         self.comp = tuple(comp)
         self.shape = tuple(shape)
-        if self.shape and len(self.comp) != 1:
+        self.flat = bool(flat) or not self.shape
+        if self.shape and self.flat and len(self.comp) != 1:
             raise ValueError(f"A block of shape {self.shape} must be placed by a flat offset, not {self.comp}.")
         self.base_kernel = base_kernel
 
@@ -428,7 +434,7 @@ class ComponentKernel(BaseKernel):
 
     def act(self, g):
         # (l o pi)_g = l_g o pi: the projection is unchanged by a cell symmetry.
-        return ComponentKernel(self.comp, self.base_kernel.act(g), self.shape)
+        return ComponentKernel(self.comp, self.base_kernel.act(g), self.shape, self.flat)
 
     def action_matrix(self, entity):
         return self.base_kernel.action_matrix(entity)
@@ -442,7 +448,7 @@ class ComponentKernel(BaseKernel):
         return self.base_kernel.action
 
     def with_action(self, action):
-        return ComponentKernel(self.comp, self.base_kernel.with_action(action), self.shape)
+        return ComponentKernel(self.comp, self.base_kernel.with_action(action), self.shape, self.flat)
 
     def __call__(self, *args):
         return self.base_kernel(*args)
@@ -452,13 +458,15 @@ class ComponentKernel(BaseKernel):
         of the projected value comes from."""
         if not self.shape:
             return self.comp
+        if not self.flat:
+            return self.comp + tuple(c)
         return (self.comp[0] + int(np.ravel_multi_index(c, self.shape)),)
 
     def project(self, fn):
         """``pi``: the function ``base_kernel`` acts on."""
         def projected(*x):
             value = np.asarray(fn(*x))
-            if not self.shape:
+            if not self.shape or not self.flat:
                 return value[self.comp]
             start = self.comp[0]
             return np.ravel(value)[start:start + int(np.prod(self.shape))].reshape(self.shape)
@@ -471,14 +479,15 @@ class ComponentKernel(BaseKernel):
                 lambda fn: project(self.project(fn)))
 
     def _to_dict(self):
-        o_dict = {"comp": self.comp, "base_kernel": self.base_kernel, "shape": self.shape}
+        o_dict = {"comp": self.comp, "base_kernel": self.base_kernel, "shape": self.shape, "flat": self.flat}
         return o_dict
 
     def dict_id(self):
         return "ComponentKernel"
 
     def _from_dict(obj_dict):
-        return ComponentKernel(tuple(obj_dict["comp"]), obj_dict["base_kernel"], tuple(obj_dict.get("shape", ())))
+        return ComponentKernel(tuple(obj_dict["comp"]), obj_dict["base_kernel"], tuple(obj_dict.get("shape", ())),
+                               obj_dict.get("flat", True))
 
 
 class DOF():
