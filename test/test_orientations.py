@@ -23,8 +23,8 @@ def construct_nd2(tri=None):
 
     dofs = DOFGenerator(xs, S2)
     int_ned1 = ElementTriple(edge, (P1, L2), dofs)
-    v_2 = np.array(tri.get_node(tri.ordered_vertices()[2], return_coords=True))
-    v_1 = np.array(tri.get_node(tri.ordered_vertices()[1], return_coords=True))
+    v_2 = np.array(tri.ordered_vertex_coords()[2])
+    v_1 = np.array(tri.ordered_vertex_coords()[1])
     xs = [DOF(L2Pairing(), VectorKernel((v_2 - v_1)/2, action=HCurl))]
     # the two images span the constant vectors, which every symmetry preserves,
     # so they form one generator
@@ -62,9 +62,9 @@ def construct_rt2(tri=None):
     xs = [immerse(tri, int_rt2)]
     tri_dofs = DOFGenerator(xs, C3)
 
-    v_0 = np.array(tri.get_node(tri.ordered_vertices()[0], return_coords=True))
-    v_2 = np.array(tri.get_node(tri.ordered_vertices()[2], return_coords=True))
-    v_1 = np.array(tri.get_node(tri.ordered_vertices()[1], return_coords=True))
+    v_0 = np.array(tri.ordered_vertex_coords()[0])
+    v_2 = np.array(tri.ordered_vertex_coords()[2])
+    v_1 = np.array(tri.ordered_vertex_coords()[1])
     i_xs = [DOF(L2Pairing(), VectorKernel((v_2 - v_1)/2, action=HDiv)), DOF(L2Pairing(), VectorKernel((v_2 - v_0)/2, action=HDiv))]
     i_dofs = DOFGenerator(i_xs, S1)
 
