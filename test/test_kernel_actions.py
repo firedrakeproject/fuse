@@ -395,7 +395,7 @@ def test_crouzeix_raviart_is_only_in_L2():
 def test_mixed_pullbacks_raise(tri):
     "Vertex values (identity) and a density moment (L2 Piola) need different pullbacks."
     from fuse import DeltaPairing
-    v0 = tuple(tri.get_node(tri.ordered_vertices()[0], return_coords=True))
+    v0 = tuple(tri.ordered_vertex_coords()[0])
     vertices = DOFGenerator([DOF(DeltaPairing(), PointKernel(v0))], C3)
     density = DOFGenerator([DOF(L2Pairing(), PolynomialKernel(1, action=L2))], S1)
     elem = ElementTriple(tri, (PolynomialSpace(1), C0), [vertices, density])
