@@ -266,7 +266,7 @@ class Point():
         Assumes cell has side length of 2.
         """
         verts = self.ordered_vertices()
-        v_coords = [self.get_node(v, return_coords=True) for v in verts]
+        v_coords = self.ordered_vertex_coords()
         n = len(verts)
         max_group = SymmetricGroup(n)
         edges = [edge.ordered_vertices() for edge in self.edges()]
@@ -458,7 +458,8 @@ class Point():
             return verts
 
     def ordered_vertex_coords(self):
-        return [self.get_node(o, return_coords=True) for o in self.ordered_vertices()]
+        """Coordinates of this cell's vertices, in :meth:`ordered_vertices` order."""
+        return [self.vertex_coords(o) for o in self.ordered_vertices()]
 
     def d_entities_ids(self, d):
         return self.d_entities(d, get_class=False)
@@ -480,13 +481,22 @@ class Point():
             res = levels[self.graph_dim() - d]
         return res
 
-    def get_node(self, node, return_coords=False):
-        if return_coords:
-            top_level_node = self.d_entities_ids(self.graph_dim())[0]
-            if self.dimension == 0:
-                return ()
-            return self.attachment(top_level_node, node)()
+    def get_node(self, node):
+        """The Point stored at graph node ``node`` of this cell complex.
+
+        For coordinates use :meth:`vertex_coords` or :meth:`ordered_vertex_coords`."""
         return self.G.nodes.data("point_class")[node]
+
+    def vertex_coords(self, vertex):
+        """Coordinates of the vertex with graph id ``vertex``, in this cell's reference frame.
+
+        ``vertex`` may be a vertex of any sub-entity of this cell."""
+        if self.G.nodes.data("point_class")[vertex].dimension != 0:
+            raise ValueError(f"Node {vertex} is not a vertex")
+        if self.dimension == 0:
+            return ()
+        top_level_node = self.d_entities_ids(self.graph_dim())[0]
+        return self.attachment(top_level_node, vertex)()
 
     def dim_of_node(self, node):
         levels = [sorted(generation)
@@ -505,15 +515,9 @@ class Point():
 
         Default return value is list of id numbers of the vertices in the cell complex graph.
         """
-        # TODO maybe refactor with get_node
-        verts = self.d_entities(0, get_class)
         if return_coords:
-            verts = self.d_entities_ids(0)
-            top_level_node = self.d_entities_ids(self.graph_dim())[0]
-            if self.dimension == 0:
-                return [()]
-            return [self.attachment(top_level_node, v)() for v in verts]
-        return verts
+            return [self.vertex_coords(v) for v in self.d_entities_ids(0)]
+        return self.d_entities(0, get_class)
 
     def edges(self, get_class=True):
         """
@@ -608,7 +612,7 @@ class Point():
         ``entity`` is a sub-entity of this cell. Returns a permutation set on
         this cell; it is a subgroup of ``self.group``.
         """
-        coords = np.array([np.array(self.get_node(v, return_coords=True), dtype=float).ravel()
+        coords = np.array([np.array(self.vertex_coords(v), dtype=float).ravel()
                            for v in entity.ordered_vertices()])
 
         def maps_onto_itself(g):
@@ -664,7 +668,7 @@ class Point():
         # only need to draw edges
         d_ents = self.d_entities(1)
         for e in d_ents:
-            coords = "--".join([numpy_to_str_tuple(self.get_node(v, return_coords=True), scale=scale) for v in e.ordered_vertices()])
+            coords = "--".join([numpy_to_str_tuple(self.vertex_coords(v), scale=scale) for v in e.ordered_vertices()])
             tikz_commands += [f"{bs}draw[thick] {coords} node[midway,sloped, allow upside down] {{ {arw} }};"]
         if show:
             tikz_commands += ['\\end{tikzpicture}']
@@ -681,7 +685,7 @@ class Point():
         if facet_dim > 1:
             raise NotImplementedError("Facet parameterisation is not implemented for dimensions greater than 1")
         verts = facet.vertices()
-        v_coords = np.array([self.get_node(v.id, return_coords=True) for v in verts])
+        v_coords = np.array([self.vertex_coords(v.id) for v in verts])
         stacked = np.c_[np.ones((self.dimension,)), v_coords[:, 0].reshape(self.dimension, 1)]
         b = np.array([0, 1])
         coeffs = np.linalg.solve(stacked, b)
@@ -1083,7 +1087,6 @@ class CellComplexToFiatSimplex(Simplex):
             name = generic_cellname(cell)
         self.name = name
 
-        # verts = [cell.get_node(v, return_coords=True) for v in cell.ordered_vertices()]
         verts = cell.vertices(return_coords=True)
         topology = cell.get_topology(renumber)
         shape = cell.get_shape()

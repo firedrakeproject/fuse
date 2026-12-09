@@ -24,6 +24,19 @@ def test_vertices(C):
     assert len(verts) == C.dimension + 1
 
 
+def test_vertex_coords():
+    tet = make_tetrahedron()
+    # a face's vertices are given in the face's own frame by the face,
+    # and in the tet's frame by the tet
+    face = tet.d_entities(2)[0]
+    assert all(len(c) == 2 for c in face.ordered_vertex_coords())
+    in_tet = [tet.vertex_coords(v) for v in face.ordered_vertices()]
+    assert all(len(c) == 3 for c in in_tet)
+    assert all(any(np.allclose(c, v) for v in tet.vertices(return_coords=True)) for c in in_tet)
+    with pytest.raises(ValueError):
+        tet.vertex_coords(face.id)
+
+
 def test_basis_vectors(C):
     if C.dimension == 0:
         with pytest.raises(ValueError):
@@ -67,7 +80,7 @@ def test_permute_entities():
 
     print(cell.vertices(return_coords=True))
     print([c.point.connections for c in cell.connections])
-    # print([[c.point.get_node(c2.point.id, return_coords=True) for c2 in c.point.connections] for c in cell.connections])
+    # print([[c.point.vertex_coords(c2.point.id) for c2 in c.point.connections] for c in cell.connections])
     # cell.plot(filename="test_cell_flipped.png")
     # import matplotlib.pyplot as plt
     for i, g in enumerate(cell.group.members()):
