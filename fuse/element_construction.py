@@ -299,13 +299,12 @@ def vector_basis_fns(cell, deg, rot=False, action=None, moments="lagrange"):
                        for o in grp.members()]
                 dofs += [DOFGenerator(xs1, pf_grp)]
 
-    basis_funcs, groups, symbols = barycentric_basis(cell.dimension, cell.ordered_vertex_coords(), deg - 2, moments)
-    v_0 = np.array(cell.get_node(cell.ordered_vertices()[0], return_coords=True))
-    v_1 = np.array(cell.get_node(cell.ordered_vertices()[1], return_coords=True))
-    v_2 = np.array(cell.get_node(cell.ordered_vertices()[2], return_coords=True))
+    v_coords = cell.ordered_vertex_coords()
+    basis_funcs, groups, symbols = barycentric_basis(cell.dimension, v_coords, deg - 2, moments)
+    v_0, v_1, v_2 = (np.array(v) for v in v_coords[:3])
     vector_basis = [(v_0 - v_2)/2, (v_0 - v_1)/2]
     if cell.dimension == 3:
-        v_3 = np.array(cell.get_node(cell.ordered_vertices()[3], return_coords=True))
+        v_3 = np.array(v_coords[3])
         vector_basis += [(v_0 - v_3)/2]
     vgrps = [S1 for _ in vector_basis]
     for bf, grp in zip(basis_funcs, groups):
@@ -340,21 +339,20 @@ def vector_basis_fns(cell, deg, rot=False, action=None, moments="lagrange"):
 
 def lagrange_facet_fns(cell, deg, vector=False, action=None, moments="lagrange"):
     dofs = []
-    basis_funcs, groups, symbols = barycentric_basis(cell.dimension, cell.ordered_vertex_coords(), deg, moments)
+    v_coords = cell.ordered_vertex_coords()
+    basis_funcs, groups, symbols = barycentric_basis(cell.dimension, v_coords, deg, moments)
     for bf, grp in zip(basis_funcs, groups):
         if not vector:
             xs = [DOF(L2Pairing(), BarycentricPolynomialKernel(bf, symbols=symbols, action=action))]
             dofs += [DOFGenerator(xs, grp)]
         else:
-            v_0 = np.array(cell.get_node(cell.ordered_vertices()[0], return_coords=True))
-            v_1 = np.array(cell.get_node(cell.ordered_vertices()[1], return_coords=True))
-            v_2 = np.array(cell.get_node(cell.ordered_vertices()[2], return_coords=True))
+            v_0, v_1, v_2 = (np.array(v) for v in v_coords[:3])
             xs = [DOF(L2Pairing(), BarycentricPolynomialKernel(bf*(v_0 - v_2)/2, symbols=symbols, action=action))]
             if cell.dimension == 3:
                 # The three directions are moved into each other by the
                 # symmetries, so they belong to one generator: on their own
                 # they need not span an invariant space.
-                v_3 = np.array(cell.get_node(cell.ordered_vertices()[3], return_coords=True))
+                v_3 = np.array(v_coords[3])
                 xs += [DOF(L2Pairing(), BarycentricPolynomialKernel(bf*(v_0 - v_1)/2, symbols=symbols, action=action)),
                        DOF(L2Pairing(), BarycentricPolynomialKernel(bf*(v_0 - v_3)/2, symbols=symbols, action=action))]
                 dofs += [DOFGenerator(xs, grp)]
