@@ -34,14 +34,27 @@ def plot_dof(ax, dof, coord, **kwargs):
         ax.quiver(*coord, *direction, **kwargs)
 
 
-def dof_to_tikz(dof, coord, scale, color="black"):
-    """The tikz command drawing a DOF, as :func:`plot_dof` does."""
+def dof_to_tikz(dof, coord, scale, color="black", jacobian=None, arrow_scale=0.25):
+    """The tikz command drawing a DOF, as :func:`plot_dof` does.
+
+    :param: jacobian: (Optional) Jacobian of the map onto a physical cell at the
+        DOF, used to carry the DOF's direction onto that cell.
+    :param: arrow_scale: length of a DOF arrow relative to its direction.
+    """
     if dof.target_space is not None:
         return dof.target_space.to_tikz(coord, dof.cell_defined_on, scale, color)
     direction = dof.lift_direction()
+    if direction is not None and jacobian is not None:
+        direction = dof.lifted_action().push_direction(jacobian, direction)
+    return tikz_glyph(coord, direction, scale, color, arrow_scale)
+
+
+def tikz_glyph(coord, direction, scale, color="black", arrow_scale=0.25):
+    """The tikz command drawing a DOF at ``coord``: an arrow along
+    ``direction``, or a dot when ``direction`` is None."""
     if direction is None:
         return f"\\filldraw[{color}] {numpy_to_str_tuple(coord, scale)} circle (2pt) node[anchor = south] {{}};"
-    end_point = [coord[i] + 0.25*direction[i] for i in range(len(coord))]
+    end_point = [coord[i] + arrow_scale*direction[i] for i in range(len(coord))]
     arw = "-{Stealth[length=3mm, width=2mm]}"
     return f"\\draw[thick, {color}, {arw}] {numpy_to_str_tuple(coord, scale)} -- {numpy_to_str_tuple(end_point, scale)};"
 
@@ -267,25 +280,74 @@ class ElementTriple():
             dual = DualSet(self.nodes, self.ref_el, self.entity_ids)
         return CiarletElement(self.poly_set, dual, degree, form_degree)
 
-    def to_tikz(self, show=True, scale=3):
+    def moment_center(self, dof, index=0, count=1):
+        """Reference position at which to draw an integral-moment DOF.
+
+        When several moments share an entity they are spread across it at
+        symmetric interior points so they do not overlap; a single moment is
+        drawn at the entity centre.
+        """
+        entity = dof.cell_defined_on
+        t = np.linspace(-1, 1, count + 2)[1:-1][index]
+        if entity.dimension == 0:
+            return self.cell.cell_attachment(entity.id)()
+        elif entity.dimension == 1:
+            return self.cell.cell_attachment(entity.id)(t)
+        elif entity.dimension == 2:
+            return self.cell.cell_attachment(entity.id)(0.5 * t, 0)
+        center = np.array(list(sum(np.array(self.cell.vertices(return_coords=True)))), dtype=float)
+        if count > 1:
+            axis = np.array(self.cell.basis_vectors()[0], dtype=float)
+            center = center + 0.5 * t * axis
+        return center
+
+    def to_tikz(self, show=True, scale=3, vertices=None, arrow_scale=0.25):
         """Generates tikz code for the element diagram
 
         Requires the \\usetikzlibrary{arrows.meta} library
+
+        :param: vertices: (Optional) physical vertex coordinates, ordered to match
+            ``self.cell.ordered_vertex_coords()``. The diagram is then drawn on
+            these vertices through the cell's map from :meth:`Point.physical_map`,
+            with DOF directions carried onto the physical cell by the kernels'
+            actions, and moments sharing an entity spread across it.
+        :param: arrow_scale: length of a DOF arrow relative to its direction.
         """
         tikz_commands = []
         if show:
             tikz_commands += ['\\begin{tikzpicture}']
-        tikz_commands += self.cell.to_tikz(show=False, scale=scale)
+        phi = jac = None
+        if vertices is not None:
+            phi, jac = self.cell.physical_map(vertices)
+        # on physical vertices the cells are drawn as part of a mesh, where
+        # the reference edge orientations of neighbouring cells need not agree
+        tikz_commands += self.cell.to_tikz(show=False, scale=scale, coord_transform=phi, orientation=vertices is None)
 
         dofs = self.generate()
         identity = FuseFunction(lambda *x: x)
+        moment_counts = {}
+        if vertices is not None:
+            for dof in dofs:
+                if isinstance(dof.pairing, L2Pairing):
+                    eid = dof.cell_defined_on.id
+                    moment_counts[eid] = moment_counts.get(eid, 0) + 1
+        moment_seen = {}
         for dof in dofs:
             center, color = self.get_dof_info(dof)
             if isinstance(dof.pairing, DeltaPairing):
                 coord = dof.eval(identity, trace=False)
             elif isinstance(dof.pairing, L2Pairing):
                 coord = center
-            tikz_commands += [dof_to_tikz(dof, coord, scale, color)]
+                if vertices is not None:
+                    eid = dof.cell_defined_on.id
+                    index = moment_seen.get(eid, 0)
+                    moment_seen[eid] = index + 1
+                    coord = self.moment_center(dof, index, moment_counts[eid])
+            jacobian = None
+            if vertices is not None:
+                jacobian = jac(coord)
+                coord = phi(coord)
+            tikz_commands += [dof_to_tikz(dof, coord, scale, color, jacobian=jacobian, arrow_scale=arrow_scale)]
         if show:
             tikz_commands += ['\\end{tikzpicture}']
             return "\n".join(tikz_commands)

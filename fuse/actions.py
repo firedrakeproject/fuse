@@ -56,6 +56,12 @@ class KernelAction():
         physical cell of ``dimension`` that this (resolved) action induces."""
         raise NotImplementedError(f"{self} has no named pullback")
 
+    def push_direction(self, J, v):
+        """The direction ``v`` a DOF is drawn along, carried to a physical cell
+        whose map from the reference cell has Jacobian ``J``. Only used to draw
+        DOFs."""
+        raise NotImplementedError(f"{self} cannot push a direction forward")
+
     def sobolev_space(self, dimension):
         """The Sobolev space a conforming element with this (resolved) action
         lies in, in a cell of ``dimension``, and the dimension of the entities
@@ -154,6 +160,15 @@ class FormAction(KernelAction):
         if self.proxy == "hodge" and self.k == dimension - 1:
             return "contravariant Piola"
         raise ValueError(f"{self!r} has no named pullback in a {dimension}-dimensional cell")
+
+    def push_direction(self, J, v):
+        # tangents (flat) push forward by J, normals (hodge) by its inverse transpose
+        J = np.asarray(J, dtype=float)
+        if self.proxy == "flat":
+            return J @ np.asarray(v, dtype=float)
+        if self.proxy == "hodge":
+            return np.linalg.inv(J).T @ np.asarray(v, dtype=float)
+        return np.asarray(v, dtype=float)
 
     def sobolev_space(self, dimension):
         if self.k == dimension:

@@ -1,6 +1,7 @@
-from fuse.triples import ElementTriple
+from fuse.triples import ElementTriple, tikz_glyph
 from fuse.cells import TensorProductPoint
 from fuse.actions import FormAction
+from fuse.dof import DeltaPairing, L2Pairing, FuseFunction
 import numpy as np
 from finat.ufl import TensorProductElement, FuseElement, HDivElement, HCurlElement
 from itertools import product, permutations
@@ -480,6 +481,70 @@ class TensorProductTriple(ElementTriple):
                 ent_counter[total_dim] += 1
 
         return dofs
+
+    def to_tikz(self, show=True, scale=3, vertices=None, arrow_scale=0.25):
+        """Generates tikz code for the element diagram, as
+        :meth:`ElementTriple.to_tikz` does.
+
+        A DOF is a tuple of factor DOFs, one per axis. Each factor gives the
+        DOF's coordinate along its axis, with moments sharing a factor entity
+        spread across it. DOFs on entities below the cell are drawn as arrows:
+        along the axes of the factors carrying a 1-form for a flat (tangential)
+        action, along the other axes for a hodge (normal) action.
+        """
+        if vertices is not None and not self.flat:
+            raise ValueError("Drawing on physical vertices needs the flattened element")
+        tikz_commands = []
+        if show:
+            tikz_commands += ['\\begin{tikzpicture}']
+        phi = jac = None
+        if vertices is not None:
+            phi, jac = self.cell.physical_map(vertices)
+        tikz_commands += self.cell.to_tikz(show=False, scale=scale, coord_transform=phi, orientation=vertices is None)
+
+        dofs = self.generate()
+        moments = defaultdict(list)
+        for dof in dofs:
+            for axis, d in enumerate(dof):
+                if isinstance(d.pairing, L2Pairing):
+                    group = moments[(axis, d.cell_defined_on.id)]
+                    if not any(d is other for other in group):
+                        group.append(d)
+
+        identity = FuseFunction(lambda *x: x)
+        colours = {0: "blue", 1: "red", 2: "green", 3: "black"}
+        for dof in dofs:
+            coord, flat, hodge, action = [], [], [], None
+            for axis, d in enumerate(dof):
+                if isinstance(d.pairing, DeltaPairing):
+                    x = d.eval(identity, trace=False)[0]
+                else:
+                    group = moments[(axis, d.cell_defined_on.id)]
+                    index = next(i for i, other in enumerate(group) if other is d)
+                    lo, hi = sorted(v[0] for v in d.cell.vertices(return_coords=True))
+                    t = np.linspace(-1, 1, len(group) + 2)[1:-1][index]
+                    x = (lo + hi) / 2 + t * (hi - lo) / 2
+                coord.append(x)
+                a = d.lifted_action()
+                if a.k >= 1 and a.proxy in ("flat", "hodge"):
+                    (flat if a.proxy == "flat" else hodge).append(axis)
+                    action = a
+            entity_dim = sum(d.cell_defined_on.dimension for d in dof)
+            direction = None
+            if entity_dim < len(dof) and action is not None:
+                axes = flat if flat else [i for i in range(len(dof)) if i not in hodge]
+                direction = np.zeros(len(dof))
+                direction[axes] = 1.0
+            coord = np.array(coord, dtype=float)
+            if vertices is not None:
+                if direction is not None:
+                    direction = action.push_direction(jac(coord), direction)
+                coord = phi(coord)
+            tikz_commands += [tikz_glyph(coord, direction, scale, colours[entity_dim], arrow_scale)]
+        if show:
+            tikz_commands += ['\\end{tikzpicture}']
+            return "\n".join(tikz_commands)
+        return tikz_commands
 
     def to_fiat(self):
         if self.flat and not self.symmetric:
