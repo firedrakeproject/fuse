@@ -13,12 +13,13 @@ from firedrake import *
 from finat.ufl import CellBackend
 # fuse after firedrake, so that fuse's HDiv and L2 are the ones in scope
 from fuse import *
-from test_2d_examples_docs import construct_rt
-from test_convert_to_fiat import create_cg1
 
 
 def construct_div_free_bubble(tri=None):
-    """B = (tri, (span{curl b}, C0), [([<curl b, v>], S1)]), b = l0 l1 l2.
+    """
+    A divergence free bubble on the function b = lambda_0 lambda_1 lambda_2
+    where lambda_i is a barycentric coordinate.
+    The DOF is curl(b).
 
     The kernel carries the (d-1)-form action on vector proxies (HDiv)."""
     if tri is None:
@@ -33,27 +34,22 @@ def construct_div_free_bubble(tri=None):
     return ElementTriple(tri, (space, C0), DOFGenerator(xs, S1))
 
 
-def construct_dg0(tri=None):
-    """DG0 = (tri, (P0, L2), [([<1, v>], S1)])."""
-    if tri is None:
-        tri = polygon(3)
-    xs = [DOF(L2Pairing(), PolynomialKernel(1))]
-    return ElementTriple(tri, (P0, L2), DOFGenerator(xs, S1))
-
-
 def construct_peers(tri=None):
     if tri is None:
         tri = polygon(3)
-    stress = VectorTriple(construct_rt(tri) + construct_div_free_bubble(tri))
-    displacement = VectorTriple(construct_dg0(tri))
-    rotation = create_cg1(tri)
+    rt = periodic_table(0, 2, 2, 1, cell=tri)
+    dg0 = periodic_table(0, 2, 3, 0, cell=tri)
+    stress = VectorTriple(rt + construct_div_free_bubble(tri))
+    displacement = VectorTriple(dg0)
+    rotation = periodic_table(0, 2, 0, 1, cell=tri)
     return MixedTriple(stress, displacement, rotation)
 
 
 def test_enriched_rt():
     tri = polygon(3)
+    rt = periodic_table(0, 2, 2, 1, cell=tri)
     bubble = construct_div_free_bubble(tri)
-    rtb = construct_rt(tri) + bubble
+    rtb = rt + bubble
     assert bubble.pullback() == "contravariant Piola"
     assert rtb.pullback() == "contravariant Piola"
     assert rtb.num_dofs() == 4

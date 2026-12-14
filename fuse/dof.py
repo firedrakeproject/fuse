@@ -492,7 +492,7 @@ class ComponentKernel(BaseKernel):
 
         The base kernel acts only on this wrapper's block, so it
         is unwrapped with the block's shape, ``self.shape``.
-        
+
 
         ``inner_embed`` takes a component of the value the innermost kernel
         sees to a component of this block. If the base kernel is not itself
