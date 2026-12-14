@@ -172,12 +172,20 @@ class BaseKernel():
         raise NotImplementedError("This method should be implemented by the subclass")
 
     def unwrap(self, value_shape):
-        """The kernel that acts on the function, the value shape it sees, the
-        map from its components to those of the function the DOF acts on, and
-        the projection of that function onto what it sees.
+        """
+        For non-component kernels, this just returns information about the kernel. Component
+        kernels use this recursively to decompose the components.
 
-        Only a :class:`ComponentKernel` changes these."""
-        return self, value_shape, lambda c: c, lambda fn: fn
+        The kernel that acts on the function, the value shape it sees, and the
+        map from its components to those of the function the DOF acts on.
+        The projection of that function onto what it sees is :meth:`project`.
+
+        """
+        return self, value_shape, lambda c: c
+
+    def project(self, fn):
+        """The function the unwrapped kernel acts on: ``fn`` itself."""
+        return fn
 
 
 class PointKernel(BaseKernel):
@@ -454,7 +462,8 @@ class ComponentKernel(BaseKernel):
         return self.base_kernel(*args)
 
     def embed(self, c):
-        """The component of the function the DOF acts on that component ``c``
+        """
+        The component of the function the DOF acts on that component ``c``
         of the projected value comes from."""
         if not self.shape:
             return self.comp
@@ -463,20 +472,36 @@ class ComponentKernel(BaseKernel):
         return (self.comp[0] + int(np.ravel_multi_index(c, self.shape)),)
 
     def project(self, fn):
-        """``pi``: the function ``base_kernel`` acts on."""
-        def projected(*x):
-            value = np.asarray(fn(*x))
-            if not self.shape or not self.flat:
-                return value[self.comp]
-            start = self.comp[0]
-            return np.ravel(value)[start:start + int(np.prod(self.shape))].reshape(self.shape)
+        """``pi``: the function the unwrapped kernel acts on.
+
+        Read off the embedding from :meth:`unwrap`, so that
+        ``project(fn)(x)[c] == fn(x)[embed(c)]`` holds by construction,
+        through any number of nested wrappers."""
+        _, shape, embed = self.unwrap(())
+
+        def projected(*x, **kw):
+            value = np.asarray(fn(*x, **kw))
+            # a flat embedding indexes the raveled value
+            return np.array([value[i] if len(i) == value.ndim else np.ravel(value)[i]
+                             for i in map(embed, np.ndindex(shape))]).reshape(shape)
         return projected
 
     def unwrap(self, value_shape):
-        kernel, shape, embed, project = self.base_kernel.unwrap(self.shape)
-        return (kernel, shape,
-                lambda c: self.embed(embed(c)),
-                lambda fn: project(self.project(fn)))
+        """This function removes wrapper, and any wrappers inside it, to reach the
+        kernel that actually acts on the function.
+
+        The base kernel acts only on this wrapper's block, so it
+        is unwrapped with the block's shape, ``self.shape``.
+        
+
+        ``inner_embed`` takes a component of the value the innermost kernel
+        sees to a component of this block. If the base kernel is not itself
+        a wrapper,  ``inner_embed`` is the identity.
+        :meth:`embed` then takes that component of the block to a component
+        of the whole value.
+        """
+        kernel, shape, inner_embed = self.base_kernel.unwrap(self.shape)
+        return kernel, shape, lambda c: self.embed(inner_embed(c))
 
     def _to_dict(self):
         o_dict = {"comp": self.comp, "base_kernel": self.base_kernel, "shape": self.shape, "flat": self.flat}
@@ -525,8 +550,8 @@ class DOF():
         return action.lifted() if self.immersed else action
 
     def eval(self, fn, trace=True):
-        kernel, _, _, project = self.kernel.unwrap(())
-        return self.pairing(kernel, project(fn), self.cell)
+        kernel = self.kernel.unwrap(())[0]
+        return self.pairing(kernel, self.kernel.project(fn), self.cell)
 
     def tabulate(self, Qpts):
         return self.kernel.tabulate(Qpts)
@@ -551,7 +576,7 @@ class DOF():
     def to_quadrature(self, arg_degree, value_shape):
         # the kernel is evaluated and lifted in the frame of the value it
         # acts on, then placed in the value of the function the DOF acts on
-        kernel, value_shape, embed, _ = self.kernel.unwrap(value_shape)
+        kernel, value_shape, embed = self.kernel.unwrap(value_shape)
         entity = self.cell_defined_on
         Qpts, Qwts = entity.quadrature(kernel.degree(arg_degree))
         Qwts = Qwts.reshape(Qwts.shape + (1,))
@@ -629,8 +654,8 @@ class ImmersedDOF(DOF):
     def eval(self, fn, trace=True):
         attached_fn = fn.attach(self.attachment)
 
-        kernel, _, _, project = self.kernel.unwrap(())
-        attached_fn = project(attached_fn)
+        kernel = self.kernel.unwrap(())[0]
+        attached_fn = self.kernel.project(attached_fn)
         if trace:
             attached_fn = self.trace(attached_fn)
 
