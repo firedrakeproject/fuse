@@ -82,8 +82,7 @@ def round_trip(obj):
     return converter.decode(converter.encode(obj))
 
 
-round_trip_params = ([(col, dim, 3, 0) for dim in (2, 3) for col in (0, 1)]
-                     + [(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
+round_trip_params = ([(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
                      + [(col, 3, k, deg) for deg in range(1, 3) for k in range(4) for col in (0, 1)]
                      # the serendipity column on the quadrilateral
                      + [(3, 2, k, deg) for deg in range(1, 5) for k in range(4)])
@@ -182,7 +181,7 @@ def test_immersion_node_round_trips():
 cg_params = [(0, 0, deg, deg + 0.75) for deg in list(range(1, 3))] + [(1, 0, deg, deg + 0.75) for deg in list(range(1, 3))]
 nd_params = [(0, 1, deg, deg - 0.2) for deg in list(range(1, 3))]
 rt_params = [(0, 2, deg, deg - 0.2) for deg in list(range(1, 3))]
-dg_params = [(0, 3, deg, deg + 0.75) for deg in list(range(0, 3))] + [(1, 3, deg, deg + 0.75) for deg in list(range(0, 3))]
+dg_params = [(0, 3, deg, deg - 0.25) for deg in list(range(1, 4))] + [(1, 3, deg, deg + 0.75) for deg in list(range(1, 4))]
 nd2_params = [(1, 1, deg, deg + 0.75) for deg in list(range(1, 3))]
 bdm_params = [(1, 2, deg, deg + 0.75) for deg in list(range(1, 3))]
 
@@ -194,7 +193,7 @@ def test_post_serialisation_convergence(col, k, deg, conv_rate):
 
 
 # the quadrilateral columns: Q^- (2) and serendipity (3)
-quad_conv_params = ([(2, 0, 2, 2.75), (2, 1, 2, 1.8), (2, 2, 2, 1.8), (2, 3, 1, 1.75)]
+quad_conv_params = ([(2, 0, 2, 2.75), (2, 1, 2, 1.8), (2, 2, 2, 1.8), (2, 3, 2, 1.75)]
                     + [(3, 0, 2, 2.75), (3, 1, 2, 2.75), (3, 2, 2, 2.75), (3, 3, 1, 1.75)])
 
 

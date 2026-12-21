@@ -24,8 +24,7 @@ from fuse import polygon, make_tetrahedron, line
 from fuse.cells import ufc_triangle, ufc_tetrahedron, TensorProductPoint
 from fuse.element_construction import periodic_table
 
-PARAMS = ([(col, dim, 3, 0) for dim in (2, 3) for col in (0, 1)]
-          + [(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
+PARAMS = ([(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
           + [(col, 3, k, deg) for deg in range(1, 5) for k in range(4) for col in (0, 1)])
 
 
