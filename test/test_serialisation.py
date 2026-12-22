@@ -82,10 +82,8 @@ def round_trip(obj):
     return converter.decode(converter.encode(obj))
 
 
-round_trip_params = ([(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1)]
-                     + [(col, 3, k, deg) for deg in range(1, 3) for k in range(4) for col in (0, 1)]
-                     # the serendipity column on the quadrilateral
-                     + [(3, 2, k, deg) for deg in range(1, 5) for k in range(4)])
+round_trip_params = ([(col, 2, k, deg) for deg in range(1, 7) for k in range(4) for col in (0, 1, 3)]
+                     + [(col, 3, k, deg) for deg in range(1, 3) for k in range(4) for col in (0, 1)])
 
 
 @pytest.mark.parametrize("col,dim,k,deg", round_trip_params)
