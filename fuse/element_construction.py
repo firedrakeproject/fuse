@@ -686,23 +686,17 @@ def construct_dgN(dim):
 
 
 def construct_dgNminus(dim):
-    if dim == 2:
-        default_cell = polygon(3)
-        inc = 3
-    elif dim == 3:
-        default_cell = make_tetrahedron()
-        inc = 4
-    else:
+    if dim != 2 and dim != 3:
         raise NotImplementedError(f"Cell of dimension {dim} not implemented for DG")
 
     def construct_dim_dgNminus(deg, cell=None):
         """Discontinuous Lagrange of degree r - 1 on a simplex (column 0)."""
-        cell = _cell_or_default(cell, lambda: default_cell, dim, dim + 1)
+        cell = _cell_or_default(cell, lambda: polygon(3) if dim == 2 else make_tetrahedron(), dim, dim + 1)
         if deg < 1:
             raise ValueError(f"The periodic table degree must be at least 1, got {deg}")
         p = deg - 1
         Pk = PolynomialSpace(p)
-        int_dofs = lagrange_facet_pts(cell, p + inc)
+        int_dofs = lagrange_facet_pts(cell, p + dim + 1)
         dgN = ElementTriple(cell, (Pk, C0), int_dofs)
         assert len(dgN.generate()) == reduce(mul, [(p + i)/i for i in range(1, dim + 1)])
         return dgN
@@ -957,8 +951,6 @@ constructors = {
             3: construct_hex_dgN,
         },
     },
-    # The serendipity column. The interval members coincide with column 1's.
-    # The hexahedron members are not constructed yet.
     3: {
         1: {
             0: construct_interval_cgN,
