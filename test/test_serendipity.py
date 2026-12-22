@@ -1,5 +1,5 @@
-"""The serendipity column of the periodic table, S_r Lambda^k on the
-quadrilateral, spans the same spaces as FIAT's elements, with the same number of
+"""The serendipity column of the periodic table on the
+quadrilateral spans the same spaces as FIAT's elements, with the same number of
 DOFs on each entity.
 
 FIAT's BDMCE/BDMCF build their basis for the UFC square [0, 1]^2 whatever the

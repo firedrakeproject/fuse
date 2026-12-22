@@ -28,7 +28,7 @@ QUAD_PARAMS = [(k, deg) for k in range(4) for deg in (1, 2, 3)]
 # which satisfy the criterion vacuously -- that rules out hex CG1/CG2 and
 # hex RT1/ND1. The first degree with a multi-DOF entity is 3 for the scalar
 # families and 2 for the vector ones.
-HEX_PARAMS = [(0, 3), (3, 2), (1, 2), (2, 2)]
+HEX_PARAMS = [(0, 3), (3, 3), (1, 2), (2, 2)]
 
 
 def homomorphism_failures(elem, dim, ent_id):
