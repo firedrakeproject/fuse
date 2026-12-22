@@ -1,8 +1,7 @@
 from FIAT.functional import Functional
 from fuse.utils import sympy_to_numpy
-from fuse.actions import as_action, H1Action, HCurlAction
+from fuse.actions import as_action, H1Action
 import copy
-import warnings
 import numpy as np
 import sympy as sp
 
@@ -97,16 +96,17 @@ class BaseKernel():
     the kernel value under symmetry.
 
     This class also accepts the shorthand H1, HCurl, HDiv or L2 for a form action.
-    Scalar kernels default to H1.
+    Scalar kernels default to H1; vector valued kernels must be given an action.
     """
 
     def __init__(self, action=None):
         self.attachment = False
         self.orientation = None
+        if action is None:
+            if self.rank != 0:
+                raise ValueError(f"Vector valued kernel {self.__class__.__name__} needs an action, e.g. action=HCurl or action=HDiv")
+            action = H1Action
         self._action = as_action(action)
-        if self._action is None and self.rank == 1:
-            warnings.warn(f"Vector valued kernel {self} has no action: assuming HCurl. "
-                          "Pass action=HCurl (or another action) explicitly.", DeprecationWarning, stacklevel=3)
 
     @property
     def rank(self):
@@ -114,14 +114,8 @@ class BaseKernel():
         return 0
 
     @property
-    def declared_action(self):
-        return self._action
-
-    @property
     def action(self):
-        if self._action is not None:
-            return self._action
-        return HCurlAction if self.rank == 1 else H1Action
+        return self._action
 
     def with_action(self, action):
         """A copy of this kernel with ``action``."""
@@ -422,12 +416,8 @@ class ComponentKernel(BaseKernel):
         return self.base_kernel.action_matrix(entity)
 
     @property
-    def declared_action(self):
-        return self._action if self.base_kernel is None else self.base_kernel.declared_action
-
-    @property
     def action(self):
-        return super(ComponentKernel, self).action if self.base_kernel is None else self.base_kernel.action
+        return self._action if self.base_kernel is None else self.base_kernel.action
 
     def with_action(self, action):
         if self.base_kernel is None:
