@@ -316,9 +316,12 @@ class PolynomialKernel(BaseKernel):
 
     def __init__(self, fn, g=None, symbols=[], action=None):
         if hasattr(fn, "__iter__"):
-            if len(symbols) != 0 and any(not sp.sympify(fn[i]).as_poly() for i in range(len(fn))):
+            if len(symbols) == 0:
+                raise ValueError("Vector valued polynomial kernels need their symbols, e.g. symbols=(x, y)")
+            comps = [sp.sympify(f).as_expr() for f in fn]
+            if not all(f.is_polynomial(*symbols) for f in comps):
                 raise ValueError("Function components must be able to be interpreted as a sympy polynomial")
-            self.fn = [sp.sympify(fn[i]).as_poly() for i in range(len(fn))]
+            self.fn = [sp.Poly(f, *symbols) for f in comps]
             self.shape = len(fn)
         else:
             self.fn = sp.sympify(fn)
@@ -353,14 +356,14 @@ class PolynomialKernel(BaseKernel):
         return Qpts, np.array(wts).astype(np.float64), comps
 
     def _to_dict(self):
-        o_dict = {"fn": self.fn, "action": self._action, "orientation": self.orientation}
+        o_dict = {"fn": self.fn, "syms": self.syms, "action": self._action, "orientation": self.orientation}
         return o_dict
 
     def dict_id(self):
         return "PolynomialKernel"
 
     def _from_dict(obj_dict):
-        return PolynomialKernel(obj_dict["fn"], action=obj_dict["action"])._oriented(obj_dict["orientation"])
+        return PolynomialKernel(obj_dict["fn"], symbols=obj_dict["syms"], action=obj_dict["action"])._oriented(obj_dict["orientation"])
 
 
 class ComponentKernel(BaseKernel):

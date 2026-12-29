@@ -505,6 +505,19 @@ class TensorProductTriple(ElementTriple):
     def unflatten(self):
         return TensorProductTriple(*self.factors, flat=False, symmetric=self.requested_symmetric, matrices=self.apply_matrices)
 
+    def _to_dict(self):
+        # Repeated factors must remain the same object to ensure axis permutations
+        # can be rebuilt correctly.
+        return {"factors": list(self.factors), "flat": self.flat,
+                "symmetric": self.requested_symmetric, "matrices": self.apply_matrices}
+
+    def dict_id(self):
+        return "TensorProductTriple"
+
+    def _from_dict(o_dict):
+        return TensorProductTriple(*o_dict["factors"], flat=o_dict["flat"],
+                                   symmetric=o_dict["symmetric"], matrices=o_dict["matrices"])
+
 
 def _measured_direction(proxy, basis):
     """What a DOF measures on an entity spanned by the rows of ``basis``, in
