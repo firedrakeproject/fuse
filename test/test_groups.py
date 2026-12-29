@@ -35,7 +35,7 @@ def test_permsets():
     vert_dg = create_dg1(cell.vertices(get_class=True)[0])
     xs = [immerse(cell, vert_dg)]
 
-    Pk = PolynomialSpace(deg, deg)
+    Pk = PolynomialSpace(deg)
     cg = ElementTriple(cell, (Pk, C0), DOFGenerator(xs, c3))
 
     dofs = cg.generate()

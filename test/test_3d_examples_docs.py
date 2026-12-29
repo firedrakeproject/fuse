@@ -129,8 +129,8 @@ def construct_tet_cg6(cell=None, perm=True):
     # xs1 = [DOF(DeltaPairing(), PointKernel((0.23578311807038468, -0.36380923030819223)))]
     # xs1 = [DOF(DeltaPairing(), PointKernel((-0.3926918344886, -0.0202164966524)))]
     xs2 = [DOF(DeltaPairing(), PointKernel((0, 0)))]
-    # v_0 = np.array(face.get_node(face.ordered_vertices()[0], return_coords=True))
-    # v_1 = np.array(face.get_node(face.ordered_vertices()[1], return_coords=True))
+    # v_0 = np.array(face.ordered_vertex_coords()[0])
+    # v_1 = np.array(face.ordered_vertex_coords()[1])
     # xs = [DOF(DeltaPairing(), PointKernel(tuple((2*v_0 + v_1)/2)))]
     # the face points together are unisolvent on P3; the six point S3 orbit lies
     # on a circle, so on its own it is not unisolvent on any space
@@ -236,10 +236,10 @@ def construct_tet_rt2(cell=None, perm=None):
     im_xs = [immerse(cell, face_vec)]
     faces = DOFGenerator(im_xs, tet_faces)
 
-    v_0 = np.array(cell.get_node(cell.ordered_vertices()[0], return_coords=True))
-    v_1 = np.array(cell.get_node(cell.ordered_vertices()[1], return_coords=True))
-    v_2 = np.array(cell.get_node(cell.ordered_vertices()[2], return_coords=True))
-    v_3 = np.array(cell.get_node(cell.ordered_vertices()[3], return_coords=True))
+    v_0 = np.array(cell.ordered_vertex_coords()[0])
+    v_1 = np.array(cell.ordered_vertex_coords()[1])
+    v_2 = np.array(cell.ordered_vertex_coords()[2])
+    v_3 = np.array(cell.ordered_vertex_coords()[3])
     xs = [DOF(L2Pairing(), VectorKernel((v_2 - v_0)/2, action=HDiv)),
           DOF(L2Pairing(), VectorKernel((v_2 - v_1)/2, action=HDiv)),
           DOF(L2Pairing(), VectorKernel((v_2 - v_3)/2, action=HDiv))]
@@ -278,10 +278,10 @@ def construct_tet_rt3(cell=None, perm=None):
     im_xs = [immerse(cell, face_vec)]
     faces = DOFGenerator(im_xs, tet_faces)
 
-    v_0 = np.array(cell.get_node(cell.ordered_vertices()[0], return_coords=True))
-    v_1 = np.array(cell.get_node(cell.ordered_vertices()[1], return_coords=True))
-    v_2 = np.array(cell.get_node(cell.ordered_vertices()[2], return_coords=True))
-    v_3 = np.array(cell.get_node(cell.ordered_vertices()[3], return_coords=True))
+    v_0 = np.array(cell.ordered_vertex_coords()[0])
+    v_1 = np.array(cell.ordered_vertex_coords()[1])
+    v_2 = np.array(cell.ordered_vertex_coords()[2])
+    v_3 = np.array(cell.ordered_vertex_coords()[3])
     xs = [DOF(L2Pairing(), BarycentricPolynomialKernel(s_0*(v_2 - v_0)/2, symbols=(s_0, s_1), action=HDiv)),
           DOF(L2Pairing(), BarycentricPolynomialKernel(s_0*(v_2 - v_1)/2, symbols=(s_0, s_1), action=HDiv)),
           DOF(L2Pairing(), BarycentricPolynomialKernel(s_0*(v_2 - v_3)/2, symbols=(s_0, s_1), action=HDiv))]
@@ -467,9 +467,9 @@ def construct_tet_ned2(tet=None, perm=None):
     dofs = DOFGenerator(xs, S2)
     int_ned1 = ElementTriple(edge, (P1, L2), dofs)
 
-    v_0 = np.array(face.get_node(face.ordered_vertices()[0], return_coords=True))
-    # v_1 = np.array(face.get_node(face.ordered_vertices()[1], return_coords=True))
-    v_2 = np.array(face.get_node(face.ordered_vertices()[2], return_coords=True))
+    v_0 = np.array(face.ordered_vertex_coords()[0])
+    # v_1 = np.array(face.ordered_vertex_coords()[1])
+    v_2 = np.array(face.ordered_vertex_coords()[2])
     # xs = [DOF(L2Pairing(), VectorKernel((v_2 - v_0)/2))]
     xs = [DOF(L2Pairing(), BarycentricPolynomialKernel((v_2 - v_0)/2, symbols=(x,), action=HCurl))]
     # breakpoint()
@@ -622,9 +622,9 @@ def construct_tet_ned3_old(tet=None, both=False):
     int_ned1 = ElementTriple(edge, (P2, L2), dofs)
     edge_dofs = DOFGenerator([immerse(tet, int_ned1)], tet_edges)
 
-    v_0 = np.array(face.get_node(face.ordered_vertices()[0], return_coords=True))
-    v_1 = np.array(face.get_node(face.ordered_vertices()[1], return_coords=True))
-    # v_2 = np.array(face.get_node(face.ordered_vertices()[2], return_coords=True))
+    v_0 = np.array(face.ordered_vertex_coords()[0])
+    v_1 = np.array(face.ordered_vertex_coords()[1])
+    # v_2 = np.array(face.ordered_vertex_coords()[2])
 
     # xs1 = [DOF(L2Pairing(), BarycentricPolynomialKernel((v_2 - v_0)*s_1/2, symbols=(s_0, s_1, s_2)))]
     # xs1 = [DOF(L2Pairing(), BarycentricPolynomialKernel((v_2 - v_1)*(s_1)/2, symbols=(s_0, s_1, s_2)))]ß

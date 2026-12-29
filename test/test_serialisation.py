@@ -104,7 +104,7 @@ def test_round_trip_keeps_element(col, dim, k, deg):
 
 def test_reflected_dofs_round_trip():
     "A generator DOF given as the image of another under a symmetry keeps that symmetry."
-    v = [np.array(tri.get_node(tri.ordered_vertices()[i], return_coords=True)) for i in range(3)]
+    v = [np.array(c) for c in tri.ordered_vertex_coords()[:3]]
     x = DOF(L2Pairing(), VectorKernel(tuple((v[2] - v[0]) / 2), action=HDivAction))
     s = tri.group.get_member([1, 0, 2])
     elem = ElementTriple(tri, (PolynomialSpace(0, shape=2), C0), DOFGenerator([x, x(s)], S1))

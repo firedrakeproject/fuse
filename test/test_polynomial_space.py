@@ -49,7 +49,7 @@ def test_restriction():
     restricted = P3.restrict(2, 3)
 
     # doesn't contain constants
-    assert restricted.contains == -1
+    assert restricted.mindegree == 2
     assert restricted.maxdegree == 3
 
     res_on_set = restricted.to_ON_polynomial_set(cell)
@@ -59,6 +59,22 @@ def test_restriction():
     not_restricted = P3.restrict(0, 3)
     assert isinstance(not_restricted, PolynomialSpace)
     assert not_restricted.mindegree == 0
+
+
+@pytest.mark.parametrize("shape", [2, 3, (2, 2)])
+def test_vector_restriction(shape):
+    """Each component of a restricted vector space is the restricted scalar space."""
+    cell = polygon(3)
+    vec_set = PolynomialSpace(2, shape=shape).restrict(0, 2).to_ON_polynomial_set(cell)
+    scalar_set = PolynomialSpace(2).restrict(0, 2).to_ON_polynomial_set(cell)
+    num_components = int(np.prod(vec_set.get_shape()))
+    assert vec_set.get_num_members() == num_components * scalar_set.get_num_members()
+
+    coeffs = vec_set.get_coeffs().reshape((vec_set.get_num_members(), num_components, -1))
+    for c in range(num_components):
+        block = coeffs[:, c, :]
+        block = block[np.abs(block).sum(axis=1) > 1e-12]
+        assert np.allclose(block, scalar_set.get_coeffs())
 
 
 @pytest.mark.parametrize("deg", [1, 2, 3, 4])

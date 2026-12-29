@@ -119,7 +119,7 @@ def test_left_transversal_iff_entities_enumerated(tet, dim, transversal):
         return frozenset(tuple(np.round(np.array(p, dtype=float).ravel(), 8)) for p in points)
 
     def coords(e):
-        return [tet.get_node(v, return_coords=True) for v in e.ordered_vertices()]
+        return [tet.vertex_coords(v) for v in e.ordered_vertices()]
 
     sets = [vertex_set(coords(e)) for e in ents]
     for e in ents:
