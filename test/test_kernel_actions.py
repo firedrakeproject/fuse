@@ -47,14 +47,15 @@ def test_shorthands():
 
 
 def test_defaults():
-    """Scalar kernels default to H1. A vector kernel must declare its action:
-    without one it is assumed HCurl, with a deprecation warning."""
+    """Scalar kernels default to H1. A vector kernel must declare its action."""
     assert PolynomialKernel(x).action == as_action(H1)
     assert PointKernel((0.0,)).action == as_action(H1)
     assert PolynomialKernel((x, y), action=HDiv).action == as_action(HDiv)
-    with pytest.warns(DeprecationWarning):
-        k = VectorKernel((1, 0))
-    assert k.action == as_action(HCurl)
+    with pytest.raises(ValueError):
+        VectorKernel((1, 0))
+    with pytest.raises(ValueError):
+        PolynomialKernel((x, y))
+    assert VectorKernel((1, 0), action=HCurl).action == as_action(HCurl)
 
 
 @pytest.mark.parametrize("action,dim,rank,k", [
@@ -338,7 +339,7 @@ def test_kernel_action_serialises(kernel):
     from fuse.serialisation import ElementSerialiser
     converter = ElementSerialiser()
     decoded = converter.decode(converter.encode(kernel))
-    assert decoded.declared_action == kernel.declared_action
+    assert decoded.action == kernel.action
 
 
 @pytest.mark.parametrize("cell_fn", [lambda: polygon(3), make_tetrahedron], ids=["triangle", "tetrahedron"])
