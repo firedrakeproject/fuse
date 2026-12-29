@@ -154,8 +154,8 @@ def test_nedelec_construction(deg):
     assert nd.shape
     assert isinstance(nd, ConstructedPolynomialSpace)
 
-    from FIAT.nedelec import NedelecSpace2D
-    fiat_nd_space = NedelecSpace2D(ref_el, deg)
+    from FIAT.nedelec import NedelecSpace
+    fiat_nd_space = NedelecSpace(ref_el, deg)
     my_nd_space = nd.to_ON_polynomial_set(cell)
 
     Q = create_quadrature(ref_el, 2*deg + 2)
@@ -202,8 +202,8 @@ def test_3d_nd_construction(deg):
     assert isinstance(composite, ConstructedPolynomialSpace)
     on_set = composite.to_ON_polynomial_set(ref_el)
 
-    from FIAT.nedelec import NedelecSpace3D
-    fiat_nd_space = NedelecSpace3D(ref_el, deg)
+    from FIAT.nedelec import NedelecSpace
+    fiat_nd_space = NedelecSpace(ref_el, deg)
 
     Q = create_quadrature(ref_el, 2*(deg + 1))
     Qpts, _ = Q.get_points(), Q.get_weights()
