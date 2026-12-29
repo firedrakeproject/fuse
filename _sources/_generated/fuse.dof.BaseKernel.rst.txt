@@ -32,7 +32,6 @@ BaseKernel
    .. autosummary::
    
       ~BaseKernel.action
-      ~BaseKernel.declared_action
       ~BaseKernel.rank
    
    

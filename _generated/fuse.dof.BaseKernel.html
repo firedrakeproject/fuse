@@ -839,7 +839,7 @@
 <a class="reference internal" href="fuse.actions.KernelAction.html#fuse.actions.KernelAction" title="fuse.actions.KernelAction"><code class="xref py py-class docutils literal notranslate"><span class="pre">fuse.actions.KernelAction</span></code></a>, that describes the transformation of
 the kernel value under symmetry.</p>
 <p>This class also accepts the shorthand H1, HCurl, HDiv or L2 for a form action.
-Scalar kernels default to H1.</p>
+Scalar kernels default to H1; vector valued kernels must be given an action.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="fuse.dof.BaseKernel.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">action</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#fuse.dof.BaseKernel.__init__" title="Link to this definition">¶</a></dt>
@@ -871,10 +871,7 @@ Scalar kernels default to H1.</p>
 <tr class="row-odd"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">action</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="xref py py-obj docutils literal notranslate"><span class="pre">declared_action</span></code></p></td>
-<td><p></p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#fuse.dof.BaseKernel.rank" title="fuse.dof.BaseKernel.rank"><code class="xref py py-obj docutils literal notranslate"><span class="pre">rank</span></code></a></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#fuse.dof.BaseKernel.rank" title="fuse.dof.BaseKernel.rank"><code class="xref py py-obj docutils literal notranslate"><span class="pre">rank</span></code></a></p></td>
 <td><p>0 for scalar valued kernels, 1 for vector valued ones.</p></td>
 </tr>
 </tbody>

@@ -35,7 +35,6 @@ BarycentricPolynomialKernel
    .. autosummary::
    
       ~BarycentricPolynomialKernel.action
-      ~BarycentricPolynomialKernel.declared_action
       ~BarycentricPolynomialKernel.rank
    
    
