@@ -22,7 +22,7 @@ class Pairing():
 
 class DeltaPairing(Pairing):
     """
-    The delta pairing allows evaluation at point
+    The delta pairing allows evaluation at a given point
 
     :param: kernel: Normally a PointKernel
     """
@@ -153,7 +153,12 @@ class BaseKernel():
         return np.matmul(np.linalg.inv(oriented[key]), bvs)
 
     def __repr__(self):
-        return "BaseKernel"
+        # The repr is the element's hash and signature data, so it must carry the action.
+        return f"{self._repr_body()}@{self.action!r}"
+
+    def _repr_body(self):
+        """The kernel's own part of its repr, without the action."""
+        return type(self).__name__
 
     def __call__(self, *args):
         raise NotImplementedError("This method should be implemented by the subclass")
@@ -167,9 +172,8 @@ class PointKernel(BaseKernel):
         self.pt = x
         super(PointKernel, self).__init__(action)
 
-    def __repr__(self):
-        x = list(map(str, list(self.pt)))
-        return ','.join(x)
+    def _repr_body(self):
+        return ','.join(map(str, self.pt))
 
     def degree(self, interpolant_degree):
         return interpolant_degree
@@ -207,12 +211,8 @@ class VectorKernel(BaseKernel):
     def rank(self):
         return 0 if np.ndim(self.pt) == 0 else 1
 
-    def __repr__(self):
-        if isinstance(self.pt, tuple):
-            x = list(map(str, list(self.pt)))
-        else:
-            x = [str(self.pt)]
-        return ','.join(x)
+    def _repr_body(self):
+        return ','.join(map(str, self.pt)) if isinstance(self.pt, tuple) else str(self.pt)
 
     def degree(self, interpolant_degree):
         return interpolant_degree
@@ -237,7 +237,7 @@ class VectorKernel(BaseKernel):
 
 
 def evaluate_polynomial(kernel, args):
-    """The value of a polynomial kernel at values ``args``.
+    """The value of a polynomial kernel at ``args``.
 
     The polynomial's symbols are replaced with the values of args.
 
@@ -280,7 +280,7 @@ class BarycentricPolynomialKernel(BaseKernel):
     def rank(self):
         return 0 if self.shape == 0 else 1
 
-    def __repr__(self):
+    def _repr_body(self):
         return str(self.fn)
 
     def degree(self, interpolant_degree):
@@ -331,7 +331,7 @@ class PolynomialKernel(BaseKernel):
     def rank(self):
         return 0 if self.shape == 0 else 1
 
-    def __repr__(self):
+    def _repr_body(self):
         return str(self.fn)
 
     def degree(self, interpolant_degree):
@@ -389,10 +389,10 @@ class ComponentKernel(BaseKernel):
         self.base_kernel = base_kernel
         super(ComponentKernel, self).__init__()
 
-    def __repr__(self):
+    def _repr_body(self):
         if self.base_kernel is None:
             return f"[{self.comp}]"
-        return f"{self.base_kernel}[{self.comp}]"
+        return f"{self.base_kernel._repr_body()}[{self.comp}]"
 
     def degree(self, interpolant_degree):
         if self.base_kernel is None:
