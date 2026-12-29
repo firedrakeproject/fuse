@@ -506,8 +506,8 @@ class TensorProductTriple(ElementTriple):
         return TensorProductTriple(*self.factors, flat=False, symmetric=self.requested_symmetric, matrices=self.apply_matrices)
 
     def _to_dict(self):
-        # Rebuilt from its factors. The serialiser keeps a factor shared between
-        # axes a single object, which resolving axis permutations relies on.
+        # Repeated factors must remain the same object to ensure axis permutations
+        # can be rebuilt correctly.
         return {"factors": list(self.factors), "flat": self.flat,
                 "symmetric": self.requested_symmetric, "matrices": self.apply_matrices}
 

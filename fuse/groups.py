@@ -311,12 +311,13 @@ class PermutationSetRepresentation():
         ``act(s)`` returns an (m, n) array whose rows are the images under ``s``
         of m vectors (for example linear functionals evaluated on a basis), all
         in one fixed coordinate system. Returns a permutation set on this
-        group's cell.
+        group's cell. Ranks are taken with ``tol`` relative to the largest
+        singular value, as the entries can be large.
         """
         X = np.asarray(act(self.identity), dtype=float)
-        r = np.linalg.matrix_rank(X, tol=tol)
+        r = np.linalg.matrix_rank(X, rtol=tol)
         stab = [s for s in self.members()
-                if np.linalg.matrix_rank(np.vstack([X, np.asarray(act(s), dtype=float)]), tol=tol) == r]
+                if np.linalg.matrix_rank(np.vstack([X, np.asarray(act(s), dtype=float)]), rtol=tol) == r]
         return PermutationSetRepresentation([s.perm for s in stab], cell=self.cell)
 
     def span_representation(self, act, tol=1e-8):
@@ -329,7 +330,7 @@ class PermutationSetRepresentation():
         Returns ``{permutation array form: rho(s)}``.
         """
         X = np.asarray(act(self.identity), dtype=float)
-        if np.linalg.matrix_rank(X, tol=tol) != X.shape[0]:
+        if np.linalg.matrix_rank(X, rtol=tol) != X.shape[0]:
             raise ValueError("The vectors are not linearly independent")
         rho = {}
         for s in self.members():

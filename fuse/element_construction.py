@@ -797,7 +797,7 @@ def bdmc_space(deg, rot=False):
 
 def construct_quad_sN(deg):
     """The serendipity element: vertex values, r - 1 values on each
-    edge and moments against P_(r-4) inside."""
+    edge and interior moments against a basis of P_(r-4)."""
     cell = polygon(4)
     vert = cell.vertices()[0]
     edge = cell.edges()[0]
@@ -821,7 +821,6 @@ def construct_quad_sN(deg):
         dofs += [DOFGenerator(xs, S1)]
 
     elem = ElementTriple(cell, (serendipity_space(deg), C0), dofs)
-    # x^r y and x y^r coincide when r = 1
     assert len(elem.generate()) == (deg + 1)*(deg + 2)//2 + (1 if deg == 1 else 2)
     return elem
 
@@ -924,8 +923,6 @@ constructors = {
             3: construct_hex_dgN,
         },
     },
-    # The serendipity column. The interval members coincide with column 1's.
-    # The hexahedron members are not constructed yet.
     3: {
         1: {
             0: construct_interval_cgN,
@@ -945,4 +942,7 @@ def periodic_table(col, dim, k, deg):
     """The element in column ``col`` of the periodic table of the finite elements,
     on a cell of dimension ``dim``, discretising k-forms, with periodic table index
     ``deg`` (r >= 1)."""
-    return constructors[col][dim][k](deg)
+    try:
+        return constructors[col][dim][k](deg)
+    except KeyError:
+        raise NotImplementedError(f"Periodic table member in col: {col} dim: {dim} k: {k} deg: {deg} not yet implemented")
