@@ -50,7 +50,7 @@ def test_defaults():
     """Scalar kernels default to H1. A vector kernel must declare its action."""
     assert PolynomialKernel(x).action == as_action(H1)
     assert PointKernel((0.0,)).action == as_action(H1)
-    assert PolynomialKernel((x, y), action=HDiv).action == as_action(HDiv)
+    assert PolynomialKernel((x, y), symbols=(x, y), action=HDiv).action == as_action(HDiv)
     with pytest.raises(ValueError):
         VectorKernel((1, 0))
     with pytest.raises(ValueError):
@@ -169,7 +169,7 @@ def test_point_kernel_action_composes(tri):
 def test_kernel_action_composes(tri):
     """The same law for kernels that carry an orientation: acting by g and then
     by h is acting by h o g, and the action matrices multiply in that order."""
-    k = PolynomialKernel((x, y), action=HCurl)
+    k = PolynomialKernel((x, y), symbols=(x, y), action=HCurl)
     for g in members(tri):
         for h in members(tri):
             kgh = k.act(g).act(h)
@@ -333,7 +333,7 @@ def test_immersed_dof_moves_with_the_cell(p):
 
 # ------------------------------------------------------------------ serialisation
 
-@pytest.mark.parametrize("kernel", [PolynomialKernel(1, action=HDiv), PolynomialKernel((x, y), action=HCurl),
+@pytest.mark.parametrize("kernel", [PolynomialKernel(1, action=HDiv), PolynomialKernel((x, y), symbols=(x, y), action=HCurl),
                                     PointKernel((0.5,)), PolynomialKernel(x, action=SymmetricTensorAction())])
 def test_kernel_action_serialises(kernel):
     from fuse.serialisation import ElementSerialiser

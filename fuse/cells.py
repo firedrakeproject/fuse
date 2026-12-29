@@ -733,7 +733,6 @@ class Point():
         self_levels = [generation for generation in nx.topological_generations(self.G)]
         vertices = entity.ordered_vertices()
         if self.dimension == 0:
-            # return [[]
             raise ValueError("Dimension 0 entities cannot have Basis Vectors")
         if self.oriented:
             # ordered_vertices() handles the orientation so we want to drop the orientation node
@@ -741,21 +740,20 @@ class Point():
         else:
             top_level_node = self_levels[0][0]
         v_0 = vertices[0]
-        others = vertices[1:]
+        other_vertices = vertices[1:]
         if len(vertices) > entity.dimension + 1:
-            # Not a simplex (e.g. a quadrilateral or hexahedron): the vectors
-            # to every other vertex overspan the entity. Take those along the
-            # edges at v_0, which for a hypercube are its axes.
+            # For non-simplicial element, the full set of vectors is more than needed
+            # Take the vectors along the edges originating at v_0
             adjacent = set()
             for e in entity.d_entities(1, get_class=True):
                 ends = e.vertices(get_class=False)
                 if v_0 in ends:
                     adjacent.update(ends)
-            others = [v for v in others if v in adjacent]
+            other_vertices = [v for v in other_vertices if v in adjacent]
         if return_coords:
             v_0_coords = self.attachment(top_level_node, v_0)()
         basis_vecs = []
-        for v in others:
+        for v in other_vertices:
             if return_coords:
                 v_coords = self.attachment(top_level_node, v)()
                 if norm:
