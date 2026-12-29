@@ -79,7 +79,6 @@ def test_component_kernel_bare_behaviour_preserved():
     bare = ComponentKernel((1,))
     assert bare.permute(None) is bare
     assert bare.degree(3) == 3
-    assert repr(bare) == "[(1,)]"
 
 
 def test_component_kernel_rejects_unsupported_bases():

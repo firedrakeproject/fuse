@@ -1479,6 +1479,17 @@ class CellComplexToFiatTensorProduct(FiatTensorProductCell):
     def cellname(self):
         return self.name
 
+    def compare(self, op, other):
+        """Compare factor by factor with any FIAT tensor product cell.
+        """
+        if hasattr(other, "product"):
+            other = other.product
+        if not isinstance(other, FiatTensorProductCell):
+            return NotImplemented
+        if len(self.cells) != len(other.cells):
+            return False
+        return all(op(a, b) for a, b in zip(self.cells, other.cells))
+
     def construct_subelement(self, dimension):
         """Constructs the reference element of a cell
         specified by subelement dimension.
