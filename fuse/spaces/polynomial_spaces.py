@@ -187,7 +187,14 @@ class PolynomialSpace(object):
         return PolynomialSpace(maxdegree, contains=-1, mindegree=mindegree, shape=self.shape)
 
     def to_vector(self, shape):
-        return PolynomialSpace(self.maxdegree, self.contains, self.mindegree, shape=shape)
+        """The space with value shape ``shape + self.shape``: one copy of this
+        space for each index of ``shape``.
+
+        The new axes lead, so a scalar space gains components and a vector
+        valued space gains rows, keeping its own index last where a Piola map
+        acts on it."""
+        return PolynomialSpace(self.maxdegree, self.contains, self.mindegree,
+                               shape=normalise_shape(shape) + self.shape)
 
     def _to_dict(self):
         return {"shape": self.shape, "min": self.mindegree, "contains": self.contains, "max": self.maxdegree}
@@ -205,11 +212,15 @@ class ConstructedPolynomialSpace(PolynomialSpace):
     super degree is unknown.
 
     weights can either be 1 or a polynomial in x, where x in R^d
+
+    ``copies`` is the shape added by ``to_vector``: the space is then the direct
+    sum of copies of the combination, one for each index of ``copies``.
     """
-    def __init__(self, weights, spaces):
+    def __init__(self, weights, spaces, copies=()):
 
         self.weights = weights
         self.spaces = spaces
+        self.copies = normalise_shape(copies)
 
         weight_degrees = [0 if not (isinstance(w, sp.Expr) or isinstance(w, sp.Matrix)) else max_deg_sp_mat(w) for w in self.weights]
 
@@ -225,12 +236,36 @@ class ConstructedPolynomialSpace(PolynomialSpace):
                 f"{sorted(shapes)}.")
         shape = shapes.pop() if shapes else ()
 
-        super(ConstructedPolynomialSpace, self).__init__(maxdegree, -1, mindegree, shape=shape)
+        super(ConstructedPolynomialSpace, self).__init__(maxdegree, -1, mindegree, shape=self.copies + shape)
 
     def __repr__(self):
-        return "+".join([str(w) + "*" + str(x) for (w, x) in zip(self.weights, self.spaces)])
+        res = "+".join([str(w) + "*" + str(x) for (w, x) in zip(self.weights, self.spaces)])
+        if self.copies:
+            res = "(" + res + ")^" + "x".join(str(extent) for extent in self.copies)
+        return res
+
+    def to_vector(self, shape):
+        """As for ``PolynomialSpace.to_vector``, keeping the combination: the
+        result is copies of this space, not the full space of its degree."""
+        return ConstructedPolynomialSpace(self.weights, self.spaces,
+                                          normalise_shape(shape) + self.copies)
 
     def to_ON_polynomial_set(self, ref_el):
+        combined = self._combined_ON_set(ref_el)
+        if not self.copies:
+            return combined
+        # direct sum of copies of the combination, one per leading index
+        base = combined.get_coeffs()
+        m = base.shape[0]
+        n = int(np.prod(self.copies))
+        coeffs = np.zeros((n * m,) + self.copies + base.shape[1:])
+        for p, idx in enumerate(np.ndindex(*self.copies)):
+            coeffs[(slice(p * m, (p + 1) * m),) + idx] = base
+        return polynomial_set.PolynomialSet(combined.get_reference_element(), combined.degree,
+                                            combined.get_embedded_degree(),
+                                            combined.get_expansion_set(), coeffs)
+
+    def _combined_ON_set(self, ref_el):
         if not isinstance(ref_el, reference_element.Cell):
             ref_el = ref_el.to_fiat()
         k = max([s.maxdegree for s in self.spaces])
@@ -280,11 +315,16 @@ class ConstructedPolynomialSpace(PolynomialSpace):
         return combined_sets
 
     def __mul__(self, x):
+        if self.copies:
+            # a weight acts on the copies as a whole, so it cannot be pushed inside
+            return ConstructedPolynomialSpace([x], [self])
         return ConstructedPolynomialSpace([x*w for w in self.weights],
                                           self.spaces)
     __rmul__ = __mul__
 
     def __add__(self, x):
+        if self.copies:
+            return ConstructedPolynomialSpace([1, 1], [self, x])
         w = self.weights.copy()
         w.extend([1])
         s = self.spaces.copy()
@@ -295,13 +335,15 @@ class ConstructedPolynomialSpace(PolynomialSpace):
         super_dict = super(ConstructedPolynomialSpace, self)._to_dict()
         super_dict["spaces"] = self.spaces
         super_dict["weights"] = self.weights
+        super_dict["copies"] = self.copies
         return super_dict
 
     def dict_id(self):
         return "ConstructedPolynomialSpace"
 
     def _from_dict(obj_dict):
-        return ConstructedPolynomialSpace(obj_dict["weights"], obj_dict["spaces"])
+        return ConstructedPolynomialSpace(obj_dict["weights"], obj_dict["spaces"],
+                                          tuple(obj_dict.get("copies", ())))
 
 
 P0 = PolynomialSpace(0)

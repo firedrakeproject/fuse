@@ -6,26 +6,40 @@ import numpy as np
 
 
 class VectorTriple(ElementTriple):
-    """A vector valued element formed from a scalar valued one.
+    """A vector valued element formed from a scalar valued one, or a matrix
+    valued element formed from a vector valued one by stacking rows.
 
-    The DOFs of the base element are repeated once per component, each
-    restricted to that component, and the polynomial space gains a shape.
+    The DOFs of the base element are repeated once per component (or row),
+    each restricted to that component, and the polynomial space gains a shape.
 
     ``dim`` is the value shape, and defaults to the spatial dimension of the
     cell. It need not be the spatial dimension: an element carrying one scalar
     per chemical species, energy group or Fourier mode has as many components as
     the model has unknowns. A shape of rank two gives a full tensor valued
     element, without any symmetry constraint.
+
+    The base may itself be vector (or tensor) valued: the value shape is then
+    ``dim + base shape``, and each leading index holds a copy of the base,
+    e.g. a row of ``(RT + B)^2`` in the PEERS element. This needs a pullback
+    that acts on each copy alone: the identity and L2 Piola maps act entry by
+    entry, and the covariant and contravariant Piola maps act on the last
+    index only, which is the base's own vector index. Maps that act on more
+    than one index of the value, such as the double Piola maps, are rejected.
     """
 
+    PULLBACKS = ("identity", "L2 Piola", "covariant Piola", "contravariant Piola")
+    LAST_INDEX_PULLBACKS = ("covariant Piola", "contravariant Piola")
+
     def __init__(self, base, dim=None, perm=True):
-        if base.pullback() != "identity":
-            raise ValueError(
-                f"Cannot vectorise an element with the {base.pullback()} pullback. The components do not transform independently under the pullback.")
-        if base.spaces[0].shape:
-            raise ValueError("Cannot vectorise an element that is already vector valued.")
         if isinstance(base, TensorProductTriple) or base.flat:
             raise ValueError("Cannot vectorise a tensor product element.")
+        base_shape = tuple(base.spaces[0].shape)
+        pullback = base.pullback()
+        if pullback not in self.PULLBACKS:
+            raise ValueError(
+                f"Cannot vectorise an element with the {pullback} pullback. The copies do not transform independently under the pullback.")
+        if pullback in self.LAST_INDEX_PULLBACKS and len(base_shape) != 1:
+            raise ValueError(f"The {pullback} pullback acts on a vector index, but the base has shape {base_shape}.")
 
         if dim is None:
             dim = base.cell.get_spatial_dimension()
@@ -36,8 +50,11 @@ class VectorTriple(ElementTriple):
         # ensure base is fully set up
         base.to_ufl()
         self.base = base
-        self.shape = shape
-        # the number of clones of each base DOF, one per component
+        # the shape the clones are placed in: the components, or the rows
+        self.comp_shape = shape
+        self.base_shape = base_shape
+        self.shape = shape + base_shape
+        # the number of clones of each base DOF, one per component (or row)
         self.N = int(np.prod(shape))
         self.cell = base.cell
         self.spaces = (base.spaces[0].to_vector(shape), base.spaces[1])
@@ -67,8 +84,12 @@ class VectorTriple(ElementTriple):
             new_dofs = []
             comp_map = {}
             for dof in self.base.generate():
-                for flat, c in enumerate(np.ndindex(self.shape)):
-                    new_dof = dof.with_kernel(ComponentKernel(c, base_kernel=dof.kernel))
+                for flat, c in enumerate(np.ndindex(self.comp_shape)):
+                    if self.base_shape:
+                        kernel = ComponentKernel(c, dof.kernel, shape=self.base_shape, flat=False)
+                    else:
+                        kernel = ComponentKernel(c, dof.kernel)
+                    new_dof = dof.with_kernel(kernel)
                     new_dof.id = len(new_dofs)
                     comp_map[new_dof.id] = (dof.id, flat)
                     new_dofs.append(new_dof)
@@ -98,8 +119,9 @@ class VectorTriple(ElementTriple):
 
     def setup_matrices(self):
         """Each component of a vector triple transforms as a scalar under the
-         identity pullback, and an orientation acts on every component alike, so the
-         matrices of the base element lift by a Kronecker product with the identity."""
+         identity pullback, or each row as the base under a Piola pullback, and an
+         orientation acts on every component (row) alike, so the matrices of the
+         base element lift by a Kronecker product with the identity."""
         self._check_dof_ordering()
 
         identity = np.eye(self.N)
@@ -114,10 +136,10 @@ class VectorTriple(ElementTriple):
         return matrices, reversed_matrices
 
     def __repr__(self):
-        return "Vector(%s, %s)" % (repr(self.base), "x".join(map(str, self.shape)))
+        return "Vector(%s, %s)" % (repr(self.base), "x".join(map(str, self.comp_shape)))
 
     def _to_dict(self):
-        o_dict = {"base": self.base, "dim": self.shape}
+        o_dict = {"base": self.base, "dim": self.comp_shape}
         return o_dict
 
     def dict_id(self):

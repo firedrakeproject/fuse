@@ -737,10 +737,21 @@ class Point():
         else:
             top_level_node = self_levels[0][0]
         v_0 = vertices[0]
+        others = vertices[1:]
+        if len(vertices) > entity.dimension + 1:
+            # Not a simplex (e.g. a quadrilateral or hexahedron): the vectors
+            # to every other vertex overspan the entity. Take those along the
+            # edges at v_0, which for a hypercube are its axes.
+            adjacent = set()
+            for e in entity.d_entities(1, get_class=True):
+                ends = e.vertices(get_class=False)
+                if v_0 in ends:
+                    adjacent.update(ends)
+            others = [v for v in others if v in adjacent]
         if return_coords:
             v_0_coords = self.attachment(top_level_node, v_0)()
         basis_vecs = []
-        for v in vertices[1:]:
+        for v in others:
             if return_coords:
                 v_coords = self.attachment(top_level_node, v)()
                 if norm:

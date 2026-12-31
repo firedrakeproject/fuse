@@ -378,8 +378,30 @@ def rt_space(dim, deg):
     return PolynomialSpace(deg - 1, shape=dim) + Pd.restrict(deg - 2, deg - 1)*sp.Matrix([x])
 
 
-def construct_tri_cgN(deg):
-    cell = polygon(3)
+def _cell_or_default(cell, default, dim, n_vertices):
+    """``cell`` if one is given, otherwise a new ``default()``.
+
+    Elements can only be added together when they are defined on the same
+    cell object, so a constructor takes the cell to build on. A given cell is
+    checked against the dimension and vertex count the element is built for.
+    """
+    if cell is None:
+        return default()
+    if (cell.get_spatial_dimension(), len(cell.vertices())) != (dim, n_vertices):
+        raise ValueError(f"Expected a cell of dimension {dim} with {n_vertices} vertices, "
+                         f"got one of dimension {cell.get_spatial_dimension()} with {len(cell.vertices())}.")
+    return cell
+
+
+def _given_cell_unsupported(cell, name):
+    """Tensor product elements build their cell as the product of their
+    factors' cells, so they cannot be built on a given cell."""
+    if cell is not None:
+        raise NotImplementedError(f"{name} is a tensor product: its cell is built from its factors and cannot be given.")
+
+
+def construct_tri_cgN(deg, cell=None):
+    cell = _cell_or_default(cell, lambda: polygon(3), 2, 3)
     vert = cell.vertices()[0]
     edge = cell.edges()[0]
 
@@ -406,8 +428,8 @@ def construct_tri_cgN(deg):
     return ElementTriple(cell, (Pk, C0), v_dofs + edge_dofs + int_dofs)
 
 
-def construct_tet_cgN(deg):
-    cell = make_tetrahedron()
+def construct_tet_cgN(deg, cell=None):
+    cell = _cell_or_default(cell, make_tetrahedron, 3, 4)
     vert = cell.vertices()[0]
     edge = cell.edges()[0]
     face = cell.d_entities(2)[0]
@@ -482,8 +504,8 @@ def construct_interval_dgN_integral(deg, cell=None, action=None):
     return dg
 
 
-def construct_tri_ndN(deg):
-    cell = polygon(3)
+def construct_tri_ndN(deg, cell=None):
+    cell = _cell_or_default(cell, lambda: polygon(3), 2, 3)
     edge = cell.edges()[0]
 
     dofs = lagrange_facet_fns(edge, deg - 1, action=HCurl)
@@ -504,8 +526,8 @@ def construct_tri_ndN(deg):
     return ned
 
 
-def construct_tet_ndN(deg):
-    cell = make_tetrahedron()
+def construct_tet_ndN(deg, cell=None):
+    cell = _cell_or_default(cell, make_tetrahedron, 3, 4)
     edge = cell.edges()[0]
     face = cell.d_entities(2)[0]
 
@@ -538,8 +560,8 @@ def construct_tet_ndN(deg):
     return ned
 
 
-def construct_tri_ndN_2(deg):
-    cell = polygon(3)
+def construct_tri_ndN_2(deg, cell=None):
+    cell = _cell_or_default(cell, lambda: polygon(3), 2, 3)
     edge = cell.edges()[0]
     verts = cell.vertices(return_coords=True)
     verts.reverse()
@@ -559,8 +581,8 @@ def construct_tri_ndN_2(deg):
     return ned
 
 
-def construct_tet_ndN_2(deg):
-    cell = make_tetrahedron()
+def construct_tet_ndN_2(deg, cell=None):
+    cell = _cell_or_default(cell, make_tetrahedron, 3, 4)
     edge = cell.edges()[0]
     face = cell.d_entities(2)[0]
     dofs = lagrange_facet_fns(edge, deg, action=HCurl)
@@ -586,8 +608,8 @@ def construct_tet_ndN_2(deg):
     return nd2
 
 
-def construct_tri_rtN(deg):
-    cell = polygon(3)
+def construct_tri_rtN(deg, cell=None):
+    cell = _cell_or_default(cell, lambda: polygon(3), 2, 3)
     edge = cell.edges()[0]
 
     dofs = lagrange_facet_fns(edge, deg - 1, action=HDiv)
@@ -601,8 +623,8 @@ def construct_tri_rtN(deg):
     return rt
 
 
-def construct_tet_rtN(deg):
-    cell = make_tetrahedron()
+def construct_tet_rtN(deg, cell=None):
+    cell = _cell_or_default(cell, make_tetrahedron, 3, 4)
     face = cell.d_entities(2)[0]
 
     face_dofs = lagrange_facet_fns(face, deg - 1, action=HDiv)
@@ -617,8 +639,8 @@ def construct_tet_rtN(deg):
     return rt
 
 
-def construct_tri_bdmN(deg):
-    cell = polygon(3)
+def construct_tri_bdmN(deg, cell=None):
+    cell = _cell_or_default(cell, lambda: polygon(3), 2, 3)
     edge = cell.edges()[0]
 
     dofs = lagrange_facet_fns(edge, deg, action=HDiv)
@@ -635,8 +657,8 @@ def construct_tri_bdmN(deg):
     return bdm
 
 
-def construct_tet_bdmN(deg):
-    cell = make_tetrahedron()
+def construct_tet_bdmN(deg, cell=None):
+    cell = _cell_or_default(cell, make_tetrahedron, 3, 4)
     face = cell.d_entities(2)[0]
 
     dofs = lagrange_facet_fns(face, deg, action=HDiv)
@@ -657,26 +679,26 @@ def construct_tet_bdmN(deg):
 
 
 def construct_dgN(dim):
-    def construct_dim_dgN(deg):
-        return construct_dgNminus(dim)(deg + 1)
+    """Discontinuous Lagrange of degree r on a simplex (column 1)."""
+    def construct_dim_dgN(deg, cell=None):
+        return construct_dgNminus(dim)(deg + 1, cell)
     return construct_dim_dgN
 
 
 def construct_dgNminus(dim):
-    if dim == 2:
-        cell = polygon(3)
-        inc = 3
-    elif dim == 3:
-        cell = make_tetrahedron()
-        inc = 4
-    else:
+    if dim != 2 and dim != 3:
         raise NotImplementedError(f"Cell of dimension {dim} not implemented for DG")
 
-    def construct_dim_dgNminus(deg):
-        Pk = PolynomialSpace(deg)
-        int_dofs = lagrange_facet_pts(cell, deg + inc)
+    def construct_dim_dgNminus(deg, cell=None):
+        """Discontinuous Lagrange of degree r - 1 on a simplex (column 0)."""
+        cell = _cell_or_default(cell, lambda: polygon(3) if dim == 2 else make_tetrahedron(), dim, dim + 1)
+        if deg < 1:
+            raise ValueError(f"The periodic table degree must be at least 1, got {deg}")
+        p = deg - 1
+        Pk = PolynomialSpace(p)
+        int_dofs = lagrange_facet_pts(cell, p + dim + 1)
         dgN = ElementTriple(cell, (Pk, C0), int_dofs)
-        assert len(dgN.generate()) == reduce(mul, [(deg + i)/i for i in range(1, dim + 1)])
+        assert len(dgN.generate()) == reduce(mul, [(p + i)/i for i in range(1, dim + 1)])
         return dgN
     return construct_dim_dgNminus
 
@@ -686,35 +708,47 @@ def construct_dgNminus(dim):
 # compare by identity, so axes built from separate calls never match.
 
 
-def construct_quad_cgN(deg):
+def construct_quad_cgN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_quad_cgN")
     A = construct_interval_cgN(deg)
     elem = tensor_product(A, A).flatten()
     assert len(elem.generate()) == (deg + 1)**2
     return elem
 
 
-def construct_hex_cgN(deg):
+def construct_hex_cgN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_hex_cgN")
     A = construct_interval_cgN(deg)
     elem = symmetric_tensor_product(A, A, A).flatten()
     assert len(elem.generate()) == (deg + 1)**3
     return elem
 
 
-def construct_quad_dgN(deg):
-    A = construct_interval_dgN_integral(deg)
+def construct_quad_dgN(deg, cell=None):
+    """Discontinuous DQ of degree r - 1 on the quadrilateral (column 2)."""
+    _given_cell_unsupported(cell, "construct_quad_dgN")
+    A = construct_interval_dgN_integral(deg - 1)
     elem = tensor_product(A, A).flatten()
-    assert len(elem.generate()) == (deg + 1)**2
+    assert len(elem.generate()) == deg**2
     return elem
 
 
-def construct_hex_dgN(deg):
-    A = construct_interval_dgN_integral(deg)
+def construct_hex_dgN(deg, cell=None):
+    """Discontinuous DQ of degree r - 1 on the hexahedron (column 2)."""
+    _given_cell_unsupported(cell, "construct_hex_dgN")
+    A = construct_interval_dgN_integral(deg - 1)
     elem = symmetric_tensor_product(A, A, A).flatten()
-    assert len(elem.generate()) == (deg + 1)**3
+    assert len(elem.generate()) == deg**3
     return elem
 
 
-def construct_quad_rtN(deg):
+def construct_interval_dgNminus_integral(deg, cell=None, action=None):
+    """Discontinuous Lagrange of degree r - 1 on the interval (columns 0 and 2)."""
+    return construct_interval_dgN_integral(deg - 1, cell=cell, action=action)
+
+
+def construct_quad_rtN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_quad_rtN")
     # The DG factor's HDiv action lifts each product into a normal component.
     # The element is constructed first through enrichment, then flattened,
     # so the full symmetry can be identified.
@@ -725,7 +759,8 @@ def construct_quad_rtN(deg):
     return elem
 
 
-def construct_quad_ndN(deg):
+def construct_quad_ndN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_quad_ndN")
     # The HCurl action lifts to a tangential component;
     # Enriched, then flattened, as for rtN
     cgN = construct_interval_cgN(deg)
@@ -735,7 +770,8 @@ def construct_quad_ndN(deg):
     return elem
 
 
-def construct_hex_rtN(deg):
+def construct_hex_rtN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_hex_rtN")
     # Each component is a product of three intervals, one CG and two DG
     # The two DG factors carry HDiv actions: their lifted 1-forms wedge to a
     # 2-form, identified with the normal along the CG axis.
@@ -749,7 +785,8 @@ def construct_hex_rtN(deg):
     return elem
 
 
-def construct_hex_ndN(deg):
+def construct_hex_ndN(deg, cell=None):
+    _given_cell_unsupported(cell, "construct_hex_ndN")
     # Each component is a product of three intervals, DG with the HCurl action
     # and CG : see construct_hex_rtN.
     cgN = construct_interval_cgN(deg)
@@ -761,12 +798,109 @@ def construct_hex_ndN(deg):
     return elem
 
 
-# column: dimension: form number
+def monomials(deg, symbols):
+    """The monomials of total degree at most ``deg`` in ``symbols``: a basis of P_deg."""
+    return [sp.prod(s**i for s, i in zip(symbols, idx))
+            for k in range(deg + 1) for idx in multiindices(k, len(symbols))]
+
+
+def serendipity_space(deg):
+    """The serendipity space on the quadrilateral: P_r + span{x^r y, x y^r}
+    (the polynomials of superlinear degree at most r)."""
+    x, y = sp.symbols("x y")
+    return PolynomialSpace(deg) + PolynomialSpace(0)*(x**deg*y) + PolynomialSpace(0)*(x*y**deg)
+
+
+def bdmc_space(deg, rot=False):
+    """The BDMC space on the quadrilateral: P_r^2 + span{grad(x^(r+1) y), grad(x y^(r+1))},
+    the BDMCE space, or BDMCF with the gradients rotated to curls if ``rot``."""
+    x, y = sp.symbols("x y")
+    space = PolynomialSpace(deg, shape=2)
+    for phi in (x**(deg + 1)*y, x*y**(deg + 1)):
+        dx, dy = sp.diff(phi, x), sp.diff(phi, y)
+        space = space + PolynomialSpace(0)*sp.Matrix([[dy, -dx] if rot else [dx, dy]])
+    return space
+
+
+def construct_quad_sN(deg, cell=None):
+    """The serendipity element: vertex values, r - 1 values on each
+    edge and moments against P_(r-4) inside."""
+    cell = _cell_or_default(cell, lambda: polygon(4), 2, 4)
+    vert = cell.vertices()[0]
+    edge = cell.edges()[0]
+
+    xs = [DOF(DeltaPairing(), PointKernel(()))]
+    dg0 = ElementTriple(vert, (P0, C0), DOFGenerator(xs, S1))
+    dofs = [DOFGenerator([immerse(cell, dg0)], sq_rotations)]
+
+    if deg >= 2:
+        points = recursive_nodes(1, deg, domain="equilateral")[1:-1].flatten()
+        sym_dofs = [DOFGenerator([DOF(DeltaPairing(), PointKernel((pt,)))], S2) for pt in points[:len(points)//2]]
+        if 0 in points:
+            sym_dofs += [DOFGenerator([DOF(DeltaPairing(), PointKernel((0,)))], S1)]
+        edge_trip = ElementTriple(edge, (PolynomialSpace(deg - 2), C0), sym_dofs)
+        dofs += [DOFGenerator([immerse(cell, edge_trip)], sq_edges)]
+
+    if deg >= 4:
+        # P_(r-4) is preserved by the symmetries, so its moments form one generator
+        x, y = sp.symbols("x y")
+        xs = [DOF(L2Pairing(), PolynomialKernel(m, symbols=(x, y))) for m in monomials(deg - 4, (x, y))]
+        dofs += [DOFGenerator(xs, S1)]
+
+    elem = ElementTriple(cell, (serendipity_space(deg), C0), dofs)
+    # x^r y and x y^r coincide when r = 1
+    assert len(elem.generate()) == (deg + 1)*(deg + 2)//2 + (1 if deg == 1 else 2)
+    return elem
+
+
+def construct_quad_bdmcN(deg, action, cell=None):
+    """BDMCE (``action=HCurl``) or BDMCF (``action=HDiv``): moments of
+    the tangential or normal component against P_r on each edge and against
+    P_(r-2)^2 inside."""
+    cell = _cell_or_default(cell, lambda: polygon(4), 2, 4)
+    edge = cell.edges()[0]
+
+    edge_trip = ElementTriple(edge, (PolynomialSpace(deg), L2), lagrange_facet_fns(edge, deg, action=action))
+    dofs = [DOFGenerator([immerse(cell, edge_trip)], sq_edges)]
+
+    if deg >= 2:
+        # P_(r-2)^2 is preserved by the (Piola mapped) symmetries: one generator
+        x, y = sp.symbols("x y")
+        xs = [DOF(L2Pairing(), PolynomialKernel(v, symbols=(x, y), action=action))
+              for m in monomials(deg - 2, (x, y)) for v in ([m, 0], [0, m])]
+        dofs += [DOFGenerator(xs, S1)]
+
+    elem = ElementTriple(cell, (bdmc_space(deg, rot=action is HDiv), C0), dofs)
+    assert len(elem.generate()) == (deg + 1)*(deg + 2) + 2
+    return elem
+
+
+def construct_quad_bdmceN(deg, cell=None):
+    return construct_quad_bdmcN(deg, HCurl, cell)
+
+
+def construct_quad_bdmcfN(deg, cell=None):
+    return construct_quad_bdmcN(deg, HDiv, cell)
+
+
+def construct_quad_dpcN(deg, cell=None):
+    """DPC: the discontinuous P_r on the quadrilateral."""
+    cell = _cell_or_default(cell, lambda: polygon(4), 2, 4)
+    x, y = sp.symbols("x y")
+    xs = [DOF(L2Pairing(), PolynomialKernel(m, symbols=(x, y))) for m in monomials(deg, (x, y))]
+    elem = ElementTriple(cell, (PolynomialSpace(deg), C0), [DOFGenerator(xs, S1)])
+    assert len(elem.generate()) == (deg + 1)*(deg + 2)//2
+    return elem
+
+
+# column: dimension: form number.
+# The polynomial degree is the index r of the periodic table in every column, so r >= 1.
+# The discontinuous elements have polynomial degree r - 1 in columns 0 and 2, and r in columns 1 and 3.
 constructors = {
     0: {
         1: {
             0: construct_interval_cgN,
-            1: construct_interval_dgN_integral,
+            1: construct_interval_dgNminus_integral,
         },
         2: {
             0: construct_tri_cgN,
@@ -802,7 +936,7 @@ constructors = {
     2: {
         1: {
             0: construct_interval_cgN,
-            1: construct_interval_dgN_integral,
+            1: construct_interval_dgNminus_integral,
         },
         2: {
             0: construct_quad_cgN,
@@ -817,8 +951,29 @@ constructors = {
             3: construct_hex_dgN,
         },
     },
+    3: {
+        1: {
+            0: construct_interval_cgN,
+            1: construct_interval_dgN_integral,
+        },
+        2: {
+            0: construct_quad_sN,
+            1: construct_quad_bdmceN,
+            2: construct_quad_bdmcfN,
+            3: construct_quad_dpcN,
+        },
+    },
 }
 
 
-def periodic_table(col, dim, k, deg):
-    return constructors[col][dim][k](deg)
+def periodic_table(col, dim, k, deg, cell=None):
+    """The element in column ``col`` of the periodic table of the finite elements,
+    on a cell of dimension ``dim``, discretising k-forms, with periodic table index
+    ``deg`` (r >= 1).
+
+    ``cell`` is an optional argument for the cell the element is built on. Necessary
+    when elements will be combined by enrichment or vectorisation.
+
+    Tensor product elements (col 2) always build their own cell
+    """
+    return constructors[col][dim][k](deg, cell=cell)
