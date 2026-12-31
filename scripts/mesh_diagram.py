@@ -176,7 +176,8 @@ def mesh_tikz(elem, cells, depth=None, arrow_scale=0.25, palette=""):
         cells = [c * np.array([1.0, depth / -lowest]) for c in cells]
     commands = []
     for c in cells:
-        commands += elem.to_tikz(show=False, vertices=ordered_like(elem.cell, c), arrow_scale=arrow_scale)
+        commands += elem.to_tikz(show=False, vertices=ordered_like(elem.cell, c), arrow_scale=arrow_scale,
+                                 mark_supports=False)
     commands = remove_repeated_edges(commands)
     if palette:
         commands = [re.sub(r"\b(blue|red|green)\b", palette + r"\1", c) for c in commands]

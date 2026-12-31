@@ -2,6 +2,7 @@ from fuse.dof import ComponentKernel
 from fuse.triples import ElementTriple
 from fuse.tensor_products import TensorProductTriple
 from fuse.spaces.polynomial_spaces import normalise_shape
+from fuse.diagrams import component_colour
 import numpy as np
 
 
@@ -134,6 +135,34 @@ class VectorTriple(ElementTriple):
         self.entity_perms = None
         self.apply_matrices = True
         return matrices, reversed_matrices
+
+    def _glyphs(self):
+        """The base element's glyphs, one copy per component (or row), coloured
+        by the component.
+
+        A copy of a scalar DOF is drawn with an arrow along its component, when
+        the components are those of a vector in the cell, and shares the base
+        DOF's position. A copy of a DOF that already has a direction (a row of a
+        Piola mapped element) keeps it, and the copies are spread across the
+        entity instead.
+        """
+        # the base glyphs are in the order of the base DOFs
+        by_id = {d.id: g for d, g in zip(self.base.generate(), self.base._glyphs())}
+        sdim = self.cell.get_spatial_dimension()
+        is_vector = len(self.comp_shape) == 1 and self.comp_shape[0] == sdim
+        glyphs = []
+        for dof in self.generate():
+            base_id, flat = self.comp_map[dof.id]
+            g = by_id[base_id].copy(colour=component_colour(flat))
+            if self.base_shape or g.direction is not None:
+                g.slot = (g.slot, flat)
+            elif is_vector and g.trace is None:
+                g.direction = np.eye(sdim)[flat]
+                # vector components are cartesian, so a physical cell leaves
+                # them as they are
+                g.action = None
+            glyphs.append(g)
+        return glyphs
 
     def __repr__(self):
         return "Vector(%s, %s)" % (repr(self.base), "x".join(map(str, self.comp_shape)))

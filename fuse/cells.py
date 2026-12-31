@@ -766,12 +766,13 @@ class Point():
                 basis_vecs.append((v, v_0))
         return basis_vecs
 
-    def to_tikz(self, show=True, scale=3, coord_transform=None, orientation=True):
+    def to_tikz(self, show=True, scale=3, coord_transform=None, orientation=True, orientation_pos=0.5):
         """Tikz code drawing the edges of the cell.
 
         :param: coord_transform: (Optional) map applied to each vertex, e.g. the
             map onto a physical cell from :meth:`physical_map`.
         :param: orientation: mark each edge's orientation with an arrowhead.
+        :param: orientation_pos: where along each edge, from 0 to 1, the arrowhead sits.
         """
         tikz_commands = []
         if show:
@@ -785,7 +786,7 @@ class Point():
             if coord_transform is not None:
                 verts = [coord_transform(v) for v in verts]
             coords = "--".join([numpy_to_str_tuple(v, scale=scale) for v in verts])
-            tikz_commands += [f"{bs}draw[thick] {coords} node[midway,sloped, allow upside down] {{ {arw} }};"]
+            tikz_commands += [f"{bs}draw[thick] {coords} node[pos={orientation_pos},sloped, allow upside down] {{ {arw} }};"]
         if show:
             tikz_commands += ['\\end{tikzpicture}']
             return "\n".join(tikz_commands)

@@ -38,7 +38,7 @@ def construct_peers(tri=None):
     if tri is None:
         tri = polygon(3)
     rt = periodic_table(0, 2, 2, 1, cell=tri)
-    dg0 = periodic_table(0, 2, 3, 0, cell=tri)
+    dg0 = periodic_table(0, 2, 3, 1, cell=tri)
     stress = VectorTriple(rt + construct_div_free_bubble(tri))
     displacement = VectorTriple(dg0)
     rotation = periodic_table(0, 2, 0, 1, cell=tri)

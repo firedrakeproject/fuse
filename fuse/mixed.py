@@ -3,6 +3,7 @@ import finat.ufl
 from FIAT.mixed import MixedElement as FIATMixedElement
 from fuse.triples import ElementTriple, plot_dof
 from fuse.dof import DeltaPairing, L2Pairing, FuseFunction, PointKernel
+from fuse.diagrams import SCALAR_COLOUR, element_to_tikz, place_moments
 
 
 class MixedTriple():
@@ -84,6 +85,31 @@ class MixedTriple():
         for e in self._sub_elements:
             dofs.extend(e.generate())
         return dofs
+
+    def _placed_glyphs(self):
+        """The glyphs of every sub-element on the one cell. A scalar valued
+        sub-element is drawn in black, so that the colours of the others keep
+        meaning their components. Moments sharing an entity are spread across
+        it together, whichever sub-element they come from."""
+        glyphs = []
+        for block, e in enumerate(self._sub_elements):
+            for g in e._glyphs():
+                g.slot = (block, g.slot)
+                if not e.get_value_shape():
+                    g.colour = SCALAR_COLOUR
+                glyphs.append(g)
+
+        def position(g, index, count):
+            # each glyph is placed by the sub-element it comes from
+            return self._sub_elements[g.slot[0]]._moment_position(g, index, count)
+        return place_moments(glyphs, position)
+
+    def to_tikz(self, show=True, scale=3, vertices=None, arrow_scale=0.25, mark_supports=True):
+        """Tikz code drawing every DOF of every sub-element on the cell, as
+        :meth:`ElementTriple.to_tikz` does."""
+        return element_to_tikz(self._sub_elements[0]._drawn_cell(), self._placed_glyphs(), show=show,
+                               scale=scale, vertices=vertices, arrow_scale=arrow_scale,
+                               mark_supports=mark_supports)
 
     def plot(self, filename="temp.png"):
         import matplotlib.pyplot as plt

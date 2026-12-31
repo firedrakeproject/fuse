@@ -1,4 +1,5 @@
-from fuse.triples import ElementTriple, tikz_glyph
+from fuse.triples import ElementTriple
+from fuse.diagrams import Glyph, DIM_COLOURS, spread
 from fuse.cells import TensorProductPoint
 from fuse.actions import FormAction
 from fuse.dof import DeltaPairing, L2Pairing, FuseFunction
@@ -84,6 +85,19 @@ def one_dim_dof_keys(elem, out=None):
         for position, dof in enumerate(elem.generate()):
             out[dof] = ((signature, position, dof.cell_defined_on.dim()),)
     return out
+
+
+def _box_corners(ranges):
+    """The corners, in cyclic order, of the box with the given ranges along each
+    axis, where only the axes with a nonzero range span it."""
+    spanned = [i for i, (lo, hi) in enumerate(ranges) if hi > lo]
+    corners = []
+    for signs in [(0, 0), (1, 0), (1, 1), (0, 1)][:2 ** len(spanned)]:
+        x = [lo for lo, hi in ranges]
+        for axis, sgn in zip(spanned, signs):
+            x[axis] = ranges[axis][sgn]
+        corners.append(tuple(x))
+    return corners
 
 
 class TensorProductTriple(ElementTriple):
@@ -482,26 +496,21 @@ class TensorProductTriple(ElementTriple):
 
         return dofs
 
-    def to_tikz(self, show=True, scale=3, vertices=None, arrow_scale=0.25):
-        """Generates tikz code for the element diagram, as
-        :meth:`ElementTriple.to_tikz` does.
+    def _drawn_cell(self):
+        """The cell a diagram is drawn on: the flattened cell, whose vertices
+        have the coordinates of the products of the factors' vertices."""
+        return self.cell if self.flat else self.cell.flatten()
 
-        A DOF is a tuple of factor DOFs, one per axis. Each factor gives the
-        DOF's coordinate along its axis, with moments sharing a factor entity
-        spread across it. DOFs on entities below the cell are drawn as arrows:
-        along the axes of the factors carrying a 1-form for a flat (tangential)
-        action, along the other axes for a hodge (normal) action.
+    def _glyphs(self):
+        """A :class:`~fuse.diagrams.Glyph` for each DOF, a tuple of factor DOFs.
+
+        Each factor gives the DOF's coordinate along its axis, with moments
+        sharing a factor entity spread across it. DOFs on entities below the
+        cell are drawn as arrows: along the axes of the factors carrying a
+        1-form for a flat (tangential) action, along the other axes for a hodge
+        (normal) action. A moment integrates over the box spanned by its
+        factors' moment entities, which is marked.
         """
-        if vertices is not None and not self.flat:
-            raise ValueError("Drawing on physical vertices needs the flattened element")
-        tikz_commands = []
-        if show:
-            tikz_commands += ['\\begin{tikzpicture}']
-        phi = jac = None
-        if vertices is not None:
-            phi, jac = self.cell.physical_map(vertices)
-        tikz_commands += self.cell.to_tikz(show=False, scale=scale, coord_transform=phi, orientation=vertices is None)
-
         dofs = self.generate()
         moments = defaultdict(list)
         for dof in dofs:
@@ -512,18 +521,22 @@ class TensorProductTriple(ElementTriple):
                         group.append(d)
 
         identity = FuseFunction(lambda *x: x)
-        colours = {0: "blue", 1: "red", 2: "green", 3: "black"}
+        glyphs = []
         for dof in dofs:
-            coord, flat, hodge, action = [], [], [], None
+            coord, flat, hodge, action, ranges = [], [], [], None, []
             for axis, d in enumerate(dof):
+                lo, hi = sorted(v[0] for v in d.cell.vertices(return_coords=True))
                 if isinstance(d.pairing, DeltaPairing):
                     x = d.eval(identity, trace=False)[0]
+                    ranges.append((x, x))
                 else:
                     group = moments[(axis, d.cell_defined_on.id)]
                     index = next(i for i, other in enumerate(group) if other is d)
-                    lo, hi = sorted(v[0] for v in d.cell.vertices(return_coords=True))
-                    t = np.linspace(-1, 1, len(group) + 2)[1:-1][index]
-                    x = (lo + hi) / 2 + t * (hi - lo) / 2
+                    x = (lo + hi) / 2 + spread(len(group))[index] * (hi - lo) / 2
+                    if d.cell_defined_on.dimension > 0:
+                        ranges.append((lo, hi))
+                    else:
+                        ranges.append((x, x))
                 coord.append(x)
                 a = d.lifted_action()
                 if a.k >= 1 and a.proxy in ("flat", "hodge"):
@@ -535,16 +548,19 @@ class TensorProductTriple(ElementTriple):
                 axes = flat if flat else [i for i in range(len(dof)) if i not in hodge]
                 direction = np.zeros(len(dof))
                 direction[axes] = 1.0
-            coord = np.array(coord, dtype=float)
-            if vertices is not None:
-                if direction is not None:
-                    direction = action.push_direction(jac(coord), direction)
-                coord = phi(coord)
-            tikz_commands += [tikz_glyph(coord, direction, scale, colours[entity_dim], arrow_scale)]
-        if show:
-            tikz_commands += ['\\end{tikzpicture}']
-            return "\n".join(tikz_commands)
-        return tikz_commands
+            moment = any(isinstance(d.pairing, L2Pairing) for d in dof)
+            g = Glyph(entity=tuple(d.cell_defined_on.id for d in dof), entity_dim=entity_dim,
+                      moment=moment, colour=DIM_COLOURS[entity_dim], slot=None,
+                      coord=np.array(coord, dtype=float), direction=direction,
+                      action=action if direction is not None else None)
+            if moment and 0 < entity_dim < 3:
+                g.support = _box_corners(ranges)
+            glyphs.append(g)
+        return glyphs
+
+    def _placed_glyphs(self):
+        # the factors place every DOF
+        return self._glyphs()
 
     def to_fiat(self):
         if self.flat and not self.symmetric:
