@@ -7,6 +7,12 @@ from firedrake import *
 from finat.ufl import CellBackend
 
 
+@pytest.mark.parametrize("col,deg", [(col, deg) for deg in range(1, 7) for col in [0, 1]])
+def test_construction1d(col, deg):
+    elem = periodic_table(col, 1, 0, deg)
+    elem.to_fiat()
+
+
 @pytest.mark.parametrize("col,k,deg", [(col, 3, 0) for col in [0, 1]] + [(col, k, deg) for deg in range(1, 7) for k in [0, 1, 2, 3] for col in [0, 1]])
 def test_construction(col, k, deg):
     elem = periodic_table(col, 2, k, deg)
